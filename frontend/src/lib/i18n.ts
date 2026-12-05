@@ -63,6 +63,8 @@ const en = {
   close: "Close",
   items: "items",
   queuedNotice: "No connection. Your order is saved and will be sent automatically.",
+  saveOrderFailed:
+    "We couldn't save your order on this device. Your items are still here — tap Send again to retry.",
   queuedCount: "order(s) waiting to send",
   sendingQueued: "Sending saved orders…",
   paymentNote: "Payment opens the gateway. Your bill updates once it is confirmed.",
@@ -141,6 +143,8 @@ const ne: Record<StringKey, string> = {
   close: "बन्द",
   items: "परिकार",
   queuedNotice: "इन्टरनेट छैन। अर्डर सुरक्षित छ, जोडिएपछि आफैं पठाइनेछ।",
+  saveOrderFailed:
+    "यो डिभाइसमा अर्डर सुरक्षित गर्न सकिएन। तपाईंका परिकार यहीँ छन् — फेरि पठाउनुहोस्।",
   queuedCount: "अर्डर पठाउन बाँकी",
   sendingQueued: "पर्खाइमा रहेका अर्डर पठाउँदै…",
   paymentNote: "भुक्तानी गेटवे खुल्नेछ। पुष्टि भएपछि बिल अपडेट हुनेछ।",

@@ -17,10 +17,11 @@ from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, Integer, cast, select, text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -73,6 +74,14 @@ class OrderCreateIn(BaseModel):
     customer_name: str | None = Field(default=None, max_length=120)
     customer_phone: str | None = Field(default=None, max_length=24)
     notes: str | None = Field(default=None, max_length=500)
+    # Client-generated per submission attempt. Replaying it returns the order
+    # that was created the first time instead of cooking the food twice.
+    idempotency_key: str | None = Field(
+        default=None,
+        min_length=8,
+        max_length=64,
+        description="Stable key for this cart submission; a replay is deduped",
+    )
     items: list[OrderItemIn] = Field(min_length=1, max_length=50)
 
 
@@ -143,6 +152,29 @@ def _order_out(order: Order, table_number: str | None, mode: str) -> OrderOut:
     )
 
 
+async def _existing_order(
+    session: AsyncSession, restaurant_id: uuid.UUID, idempotency_key: str
+) -> Order | None:
+    """The order an earlier submission with this key already created, if any."""
+    return await session.scalar(
+        select(Order)
+        .where(
+            Order.restaurant_id == restaurant_id,
+            Order.idempotency_key == idempotency_key,
+        )
+        .options(
+            selectinload(Order.items),
+            selectinload(Order.session).selectinload(TableSession.table),
+        )
+    )
+
+
+def _existing_order_out(order: Order) -> OrderOut:
+    table_number = order.session.table.table_number if order.session.table else None
+    mode = "dine_in" if order.session.table_id else "takeaway"
+    return _order_out(order, table_number, mode)
+
+
 async def _next_order_number(session: AsyncSession, restaurant_id: uuid.UUID) -> str:
     """Per-tenant human order number (0001, 0002, …), serialised by an advisory lock."""
     await session.execute(
@@ -162,6 +194,15 @@ async def _active_session(
 ) -> TableSession | None:
     if table is None:
         return None
+
+    # Lock the table row so "find or create the OPEN session" is atomic per
+    # table: two diners scanning the same QR at once attach to one session and
+    # therefore one bill. The lock is held until this request commits.
+    await session.execute(
+        select(RestaurantTable.id)
+        .where(RestaurantTable.id == table.id)
+        .with_for_update()
+    )
     return await session.scalar(
         select(TableSession)
         .where(
@@ -206,9 +247,21 @@ def _publish_order(order: Order, table_number: str | None, event: str) -> None:
 async def create_order(
     slug: str,
     payload: OrderCreateIn,
+    response: Response,
     session: AsyncSession = Depends(get_session),
 ) -> OrderOut:
     restaurant = await get_active_restaurant(session, slug)
+    restaurant_id = restaurant.id
+
+    # A retry after a timeout must not create a second order: the first one may
+    # already exist server-side even though the browser never saw the response.
+    if payload.idempotency_key:
+        existing = await _existing_order(
+            session, restaurant_id, payload.idempotency_key
+        )
+        if existing is not None:
+            response.status_code = status.HTTP_200_OK
+            return _existing_order_out(existing)
 
     table: RestaurantTable | None = None
     if payload.mode == "dine_in":
@@ -276,41 +329,69 @@ async def create_order(
             status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)
         ) from exc
 
-    dining_session = await _active_session(session, restaurant.id, table)
+    dining_session = await _active_session(session, restaurant_id, table)
     if dining_session is None:
-        dining_session = TableSession(
-            restaurant_id=restaurant.id,
-            table_id=table.id if table else None,
-            order_type=OrderType.DINE_IN if table else OrderType.TAKEAWAY,
-            customer_name=(payload.customer_name or "").strip() or None,
-            customer_phone=(payload.customer_phone or "").strip() or None,
-            status=SessionStatus.OPEN,
+        try:
+            # Savepoint: if another worker created the OPEN session between the
+            # lookup and this insert, the partial unique index rejects ours and
+            # we attach to theirs instead of failing the order.
+            async with session.begin_nested():
+                dining_session = TableSession(
+                    restaurant_id=restaurant_id,
+                    table_id=table.id if table else None,
+                    order_type=OrderType.DINE_IN if table else OrderType.TAKEAWAY,
+                    customer_name=(payload.customer_name or "").strip() or None,
+                    customer_phone=(payload.customer_phone or "").strip() or None,
+                    status=SessionStatus.OPEN,
+                )
+                session.add(dining_session)
+                await session.flush()
+        except IntegrityError:
+            dining_session = await _active_session(session, restaurant_id, table)
+            if dining_session is None:
+                raise
+
+    try:
+        order = Order(
+            restaurant_id=restaurant_id,
+            session_id=dining_session.id,
+            order_number=await _next_order_number(session, restaurant_id),
+            idempotency_key=payload.idempotency_key,
+            status=OrderStatus.PENDING,
+            notes=(payload.notes or "").strip() or None,
         )
-        session.add(dining_session)
+        session.add(order)
         await session.flush()
 
-    order = Order(
-        restaurant_id=restaurant.id,
-        session_id=dining_session.id,
-        order_number=await _next_order_number(session, restaurant.id),
-        status=OrderStatus.PENDING,
-        notes=(payload.notes or "").strip() or None,
-    )
-    session.add(order)
-    await session.flush()
-
-    for line in priced:
-        session.add(
-            OrderItem(
-                restaurant_id=restaurant.id,
-                order_id=order.id,
-                menu_item_id=uuid.UUID(line.snapshot["menu_item_id"]),
-                quantity=line.snapshot["quantity"],
-                item_snapshot=line.snapshot,
+        for line in priced:
+            session.add(
+                OrderItem(
+                    restaurant_id=restaurant_id,
+                    order_id=order.id,
+                    menu_item_id=uuid.UUID(line.snapshot["menu_item_id"]),
+                    quantity=line.snapshot["quantity"],
+                    item_snapshot=line.snapshot,
+                )
             )
-        )
 
-    await session.commit()
+        await session.commit()
+    except IntegrityError:
+        # Two identical submissions raced past the lookup above. The unique
+        # (restaurant_id, idempotency_key) constraint kept the duplicate out;
+        # return the winner and do not publish a second kitchen event.
+        await session.rollback()
+        existing = (
+            await _existing_order(
+                session, restaurant_id, payload.idempotency_key
+            )
+            if payload.idempotency_key
+            else None
+        )
+        if existing is None:
+            raise
+        response.status_code = status.HTTP_200_OK
+        return _existing_order_out(existing)
+
     await session.refresh(order, attribute_names=["items", "created_at", "order_number"])
 
     table_number = table.table_number if table else None

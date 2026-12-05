@@ -1,48 +1,339 @@
-import { Link, useSearchParams } from "react-router-dom";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Link, useParams, useSearchParams } from "react-router-dom";
+import {
+  ApiError,
+  NetworkError,
+  lookupKhaltiPayment,
+  verifyEsewaPayment,
+  type Bill,
+} from "../../lib/api";
 
 /**
- * The gateway redirects the WebView here with `?bill_id=`. Confirmation is
- * server-to-server against eSewa/Khalti, so this page only tells the diner what
- * to expect and how to get back to the bill.
+ * The gateway redirects the WebView here. The redirect is only a claim: this
+ * page asks the API to verify the attempt with eSewa/Khalti and renders a paid
+ * receipt only once the backend has settled the bill. Anything else — pending,
+ * cancelled, superseded, offline — is an actionable error with a retry.
  */
-export function PaymentReturnPage({ outcome }: { outcome: "success" | "failure" }) {
-  const [params] = useSearchParams();
-  const billId = params.get("bill_id");
 
-  const success = outcome === "success";
+type Verification =
+  | { kind: "verifying" }
+  | { kind: "paid"; bill: Bill }
+  | { kind: "error"; title: string; message: string; canRetry: boolean };
+
+const METHOD_LABELS: Record<string, string> = {
+  ESEWA: "eSewa",
+  KHALTI: "Khalti",
+  CASH_COUNTER: "Cash at the counter",
+};
+
+type ReturnParams = {
+  billId: string | null;
+  data: string | null;
+  pidx: string | null;
+  status: string | null;
+  transactionUuid: string | null;
+  totalAmount: string | null;
+};
+
+function readPaymentReturn(
+  params: URLSearchParams,
+  pathBillId: string | undefined,
+): ReturnParams {
+  // eSewa and Khalti both append their own "?data="/"?pidx=" to the return URL
+  // even when it already carries "?bill_id=", which turns the first parameter
+  // into "bill_id=<uuid>?data=<base64>". Parse that tail as a query string too.
+  const rawBill = params.get("bill_id") ?? "";
+  const splitAt = rawBill.indexOf("?");
+  const queryBillId = splitAt === -1 ? rawBill : rawBill.slice(0, splitAt);
+  const tail = new URLSearchParams(splitAt === -1 ? "" : rawBill.slice(splitAt + 1));
+
+  const data = params.get("data") ?? tail.get("data");
+
+  return {
+    billId: pathBillId ?? (queryBillId || null),
+    // A literal "+" in base64 arrives as a space after URL decoding.
+    data: data ? data.replace(/ /g, "+") : null,
+    pidx: params.get("pidx") ?? tail.get("pidx"),
+    status: params.get("status") ?? tail.get("status"),
+    transactionUuid: params.get("transaction_uuid") ?? tail.get("transaction_uuid"),
+    totalAmount: params.get("total_amount") ?? tail.get("total_amount"),
+  };
+}
+
+function failureFor(
+  error: unknown,
+  options: { gatewayStatus: string | null; khalti: boolean },
+): Verification {
+  if (error instanceof NetworkError) {
+    return {
+      kind: "error",
+      title: "Still confirming",
+      message:
+        "You are offline, so the gateway could not be asked yet. Reconnect and check again — nothing is marked paid until the gateway answers.",
+      canRetry: true,
+    };
+  }
+
+  const message =
+    error instanceof Error
+      ? error.message
+      : "We could not confirm the payment.";
+  const cancelled =
+    options.gatewayStatus === "User canceled" ||
+    options.gatewayStatus === "Expired" ||
+    /cancel|expire/i.test(message);
+
+  if (cancelled) {
+    return {
+      kind: "error",
+      title:
+        options.gatewayStatus === "Expired"
+          ? "Payment session expired"
+          : "Payment cancelled",
+      message: options.khalti
+        ? "Khalti reports this payment was not completed. Nothing has been charged to your bill — start again from your order or pay at the counter."
+        : "The gateway reports this payment was cancelled or expired. Nothing has been charged — start again from your order or pay at the counter.",
+      canRetry: false,
+    };
+  }
+
+  if (error instanceof ApiError && error.status === 409) {
+    return {
+      kind: "error",
+      title: "This attempt is closed",
+      message: `${message} Open your order to see the bill, and start a new payment if it is still unpaid.`,
+      canRetry: false,
+    };
+  }
+
+  return {
+    kind: "error",
+    title: "We could not confirm the payment",
+    message: `${message} If money left your account, check again — the bill only shows paid once the gateway confirms it.`,
+    canRetry: true,
+  };
+}
+
+export function PaymentReturnPage({ outcome }: { outcome: "success" | "failure" }) {
+  const { billId: pathBillId } = useParams<{ billId?: string }>();
+  const [params] = useSearchParams();
+  const { billId, data, pidx, status, transactionUuid, totalAmount } =
+    readPaymentReturn(params, pathBillId);
+
+  const [verification, setVerification] = useState<Verification>({
+    kind: "verifying",
+  });
+  const alive = useRef(true);
+
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
+
+  const confirm = useCallback(async () => {
+    if (outcome !== "success") return;
+    setVerification({ kind: "verifying" });
+
+    if (!billId) {
+      setVerification({
+        kind: "error",
+        title: "Payment return is incomplete",
+        message:
+          "This link is missing the bill it belongs to. Open your order from the menu to check whether it was paid.",
+        canRetry: false,
+      });
+      return;
+    }
+
+    if (!pidx && !data) {
+      setVerification({
+        kind: "error",
+        title: "Nothing to verify yet",
+        message:
+          "The gateway did not send a payment reference back. Open your bill from the menu and check its status before paying again.",
+        canRetry: false,
+      });
+      return;
+    }
+
+    try {
+      const bill = pidx
+        ? await lookupKhaltiPayment(billId, pidx)
+        : await verifyEsewaPayment(billId, {
+            ...(data ? { data } : {}),
+            ...(transactionUuid ? { transaction_uuid: transactionUuid } : {}),
+            ...(totalAmount ? { total_amount: totalAmount } : {}),
+          });
+      if (!alive.current) return;
+      setVerification({ kind: "paid", bill });
+    } catch (error) {
+      if (!alive.current) return;
+      setVerification(
+        failureFor(error, {
+          gatewayStatus: status,
+          khalti: Boolean(pidx),
+        }),
+      );
+    }
+  }, [outcome, billId, pidx, data, transactionUuid, totalAmount, status]);
+
+  useEffect(() => {
+    void confirm();
+  }, [confirm]);
+
+  if (outcome === "failure") {
+    return (
+      <main className="mx-auto flex min-h-dvh max-w-lg flex-col justify-center px-6 py-16">
+        <span
+          className="flex h-12 w-12 items-center justify-center rounded-full bg-amber-100 text-xl text-amber-700"
+          aria-hidden="true"
+        >
+          !
+        </span>
+        <h1 className="mt-4 text-2xl font-bold text-stone-900">
+          Payment cancelled
+        </h1>
+        <p className="mt-3 text-sm leading-relaxed text-stone-600">
+          Nothing has been charged. You can try again or pay at the counter.
+        </p>
+
+        {billId ? (
+          <p className="mt-4 break-all rounded-lg bg-stone-100 px-3 py-2 text-[10px] text-stone-500">
+            Bill {billId}
+          </p>
+        ) : null}
+
+        <Link
+          to="/"
+          className="mt-6 inline-flex justify-center rounded-xl bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white"
+        >
+          Back to the menu
+        </Link>
+      </main>
+    );
+  }
+
+  if (verification.kind === "paid") {
+    const bill = verification.bill;
+    return (
+      <main className="mx-auto flex min-h-dvh max-w-lg flex-col justify-center px-6 py-16">
+        <span
+          className="flex h-12 w-12 items-center justify-center rounded-full bg-emerald-100 text-xl text-emerald-700"
+          aria-hidden="true"
+        >
+          ✓
+        </span>
+        <h1 className="mt-4 text-2xl font-bold text-stone-900">
+          Payment complete
+        </h1>
+        <p className="mt-3 text-sm leading-relaxed text-stone-600">
+          The gateway confirmed this payment and your bill is settled. Show this
+          screen if the counter asks.
+        </p>
+
+        <dl className="mt-6 space-y-3 rounded-xl border border-stone-200 p-4 text-sm">
+          <div className="flex items-baseline justify-between gap-4">
+            <dt className="text-stone-500">Amount paid</dt>
+            <dd className="text-lg font-bold text-stone-900">
+              NPR {bill.grand_total_npr}
+            </dd>
+          </div>
+          <div className="flex items-baseline justify-between gap-4">
+            <dt className="text-stone-500">Method</dt>
+            <dd className="font-medium text-stone-900">
+              {bill.payment_method
+                ? (METHOD_LABELS[bill.payment_method] ?? bill.payment_method)
+                : "Gateway"}
+            </dd>
+          </div>
+          <div className="flex items-baseline justify-between gap-4">
+            <dt className="text-stone-500">Status</dt>
+            <dd className="font-medium text-emerald-700">Paid</dd>
+          </div>
+          {bill.paid_at ? (
+            <div className="flex items-baseline justify-between gap-4">
+              <dt className="text-stone-500">Confirmed</dt>
+              <dd className="text-stone-900">
+                {new Date(bill.paid_at).toLocaleString()}
+              </dd>
+            </div>
+          ) : null}
+        </dl>
+
+        <p className="mt-4 break-all rounded-lg bg-stone-100 px-3 py-2 font-mono text-[10px] text-stone-500">
+          Bill {bill.id}
+        </p>
+
+        <Link
+          to="/"
+          className="mt-6 inline-flex justify-center rounded-xl bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white"
+        >
+          Back to the menu
+        </Link>
+      </main>
+    );
+  }
+
+  if (verification.kind === "error") {
+    return (
+      <main className="mx-auto flex min-h-dvh max-w-lg flex-col justify-center px-6 py-16">
+        <span
+          className="flex h-12 w-12 items-center justify-center rounded-full bg-amber-100 text-xl text-amber-700"
+          aria-hidden="true"
+        >
+          !
+        </span>
+        <h1 className="mt-4 text-2xl font-bold text-stone-900">
+          {verification.title}
+        </h1>
+        <p className="mt-3 text-sm leading-relaxed text-stone-600">
+          {verification.message}
+        </p>
+
+        <div className="mt-6 flex flex-wrap items-center gap-3">
+          {verification.canRetry ? (
+            <button
+              type="button"
+              onClick={() => void confirm()}
+              className="inline-flex justify-center rounded-xl bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white"
+            >
+              Check again
+            </button>
+          ) : null}
+          <Link
+            to="/"
+            className="inline-flex justify-center rounded-xl border border-stone-300 px-4 py-2.5 text-sm font-semibold text-stone-800"
+          >
+            Back to the menu
+          </Link>
+        </div>
+      </main>
+    );
+  }
+
+  const gatewayName = pidx ? "Khalti" : data ? "eSewa" : "the gateway";
 
   return (
     <main className="mx-auto flex min-h-dvh max-w-lg flex-col justify-center px-6 py-16">
       <span
-        className={`flex h-12 w-12 items-center justify-center rounded-full text-xl ${
-          success ? "bg-emerald-100 text-emerald-700" : "bg-amber-100 text-amber-700"
-        }`}
+        className="flex h-12 w-12 items-center justify-center rounded-full bg-stone-100"
         aria-hidden="true"
       >
-        {success ? "✓" : "!"}
+        <span className="h-5 w-5 animate-spin rounded-full border-2 border-brand-600 border-t-transparent" />
       </span>
-
       <h1 className="mt-4 text-2xl font-bold text-stone-900">
-        {success ? "Payment returned" : "Payment cancelled"}
+        Confirming with {gatewayName}…
       </h1>
-      <p className="mt-3 text-sm leading-relaxed text-stone-600">
-        {success
-          ? "If the payment went through, your bill updates as soon as the gateway confirms it. Open your order again to check, or show this screen to the counter."
-          : "Nothing has been charged. You can try again or pay at the counter."}
-      </p>
-
-      {billId ? (
-        <p className="mt-4 break-all rounded-lg bg-stone-100 px-3 py-2 text-[10px] text-stone-500">
-          Bill {billId}
-        </p>
-      ) : null}
-
-      <Link
-        to="/"
-        className="mt-6 inline-flex justify-center rounded-xl bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white"
+      <p
+        role="status"
+        aria-live="polite"
+        className="mt-3 text-sm leading-relaxed text-stone-600"
       >
-        Back to the menu
-      </Link>
+        Do not pay again yet. We are asking {gatewayName} whether this payment
+        went through; your bill updates only after it confirms.
+      </p>
     </main>
   );
 }

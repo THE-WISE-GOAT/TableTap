@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import secrets
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -377,6 +377,136 @@ async def _settle(
     return locked
 
 
+# Gateway statuses that mean an attempt can never complete, so a new checkout
+# may safely replace it. eSewa's NOT_FOUND means "session expired or unknown";
+# AMBIGUOUS and PENDING stay open because money may still move.
+_ESEWA_DEAD_STATUSES = {
+    "CANCELED",
+    "CANCELLED",
+    "FULL_REFUND",
+    "PARTIAL_REFUND",
+    "NOT_FOUND",
+}
+_KHALTI_DEAD_STATUSES = {"User canceled", "Expired", "Refunded"}
+
+
+def _pending_gateway_attempts(bill: Bill) -> list[Payment]:
+    """Gateway attempts still waiting on an answer for this bill."""
+    return [
+        payment
+        for payment in bill.payments
+        if payment.status is PaymentStatus.PENDING
+        and payment.method in (PaymentMethod.ESEWA, PaymentMethod.KHALTI)
+    ]
+
+
+async def _reconcile_gateway_attempt(
+    session: AsyncSession,
+    bill: Bill,
+    restaurant: Restaurant,
+    payment: Payment,
+) -> str:
+    """Ask the gateway what became of an unanswered attempt.
+
+    Returns ``"paid"`` when the gateway reports COMPLETE for this exact bill and
+    the attempt has just been settled, ``"dead"`` when it confirms the attempt
+    can never complete, and ``"open"`` for everything else — including a status
+    check that failed. Only a definitive answer may unblock a new checkout.
+    """
+    reference = payment.gateway_ref or ""
+    try:
+        if payment.method is PaymentMethod.ESEWA:
+            product_code, _ = _esewa_config(restaurant)
+            result = await esewa_status(
+                product_code=product_code,
+                total_amount=rupees_str(bill.grand_total_npr),
+                transaction_uuid=reference,
+            )
+            gateway_status = str(result.get("status") or "UNKNOWN")
+            dead = gateway_status in _ESEWA_DEAD_STATUSES
+        else:
+            result = await khalti_lookup(_khalti_secret(restaurant), reference)
+            gateway_status = str(result.get("status") or "UNKNOWN")
+            dead = gateway_status in _KHALTI_DEAD_STATUSES
+    except (GatewayError, ValueError):
+        return "open"
+
+    if gateway_status in {"COMPLETE", "Completed"}:
+        reported = result.get("total_amount")
+        if reported is None:
+            return "open"
+        try:
+            matches = (
+                quantize_npr(reported) == quantize_npr(bill.grand_total_npr)
+                if payment.method is PaymentMethod.ESEWA
+                else int(str(reported)) == npr_to_paisa(bill.grand_total_npr)
+            )
+        except (InvalidOperation, ValueError):
+            return "open"
+        if not matches:
+            # The gateway holds a completed payment for a different amount.
+            # Never settle it here; a human has to reconcile it.
+            return "open"
+        await _settle(session, bill, payment, raw_response=result)
+        return "paid"
+
+    return "dead" if dead else "open"
+
+
+async def _guard_gateway_attempt(
+    session: AsyncSession, bill: Bill, restaurant: Restaurant
+) -> None:
+    """Refuse a second checkout while an earlier one may still complete.
+
+    The caller holds the bill row lock, so two taps cannot both get past this.
+    A recent attempt blocks outright. An attempt older than
+    ``gateway_attempt_ttl_seconds`` is reconciled first: if it actually paid,
+    the bill is settled and the new checkout is refused; if the gateway says it
+    died, it is failed and the diner may start over.
+    """
+    pending = _pending_gateway_attempts(bill)
+    if not pending:
+        return
+
+    cutoff = datetime.now(UTC) - timedelta(
+        seconds=settings.gateway_attempt_ttl_seconds
+    )
+    fresh = [
+        payment
+        for payment in pending
+        if payment.created_at is not None and payment.created_at >= cutoff
+    ]
+    if fresh:
+        gateway = "eSewa" if fresh[0].method is PaymentMethod.ESEWA else "Khalti"
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                f"A payment with {gateway} is already in progress for this "
+                "bill. Finish or cancel it before starting another."
+            ),
+        )
+
+    for payment in pending:
+        outcome = await _reconcile_gateway_attempt(
+            session, bill, restaurant, payment
+        )
+        if outcome == "paid":
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="This bill has already been paid",
+            )
+        if outcome == "open":
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=(
+                    "The gateway is still processing a payment for this bill. "
+                    "Wait a moment and try again."
+                ),
+            )
+        payment.status = PaymentStatus.FAILED
+    await session.flush()
+
+
 # ---------------------------------------------------------------------------
 # Bill generation and the diner's live session view
 # ---------------------------------------------------------------------------
@@ -575,12 +705,15 @@ async def generate_bill(
 async def esewa_initiate(
     bill_id: uuid.UUID, session: AsyncSession = Depends(get_session)
 ) -> EsewaInitOut:
-    bill = await _get_bill(session, bill_id)
+    # Lock first: the duplicate-attempt check below must be atomic with the new
+    # Payment row, or two quick taps can both create a checkout.
+    bill = await _lock_bill(session, bill_id)
     restaurant = await _restaurant_for(session, bill)
     if bill.status is PaymentStatus.COMPLETED:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT, detail="Bill is already paid"
         )
+    await _guard_gateway_attempt(session, bill, restaurant)
 
     product_code, secret = _esewa_config(restaurant)
     transaction_uuid = f"bill-{bill.id.hex[:16]}-{secrets.token_hex(3)}"
@@ -594,11 +727,13 @@ async def esewa_initiate(
         transaction_uuid=transaction_uuid,
         product_code=product_code,
         secret_key=secret,
-        success_url=f"{settings.payment_success_url}?bill_id={bill.id}",
-        failure_url=f"{settings.payment_failure_url}?bill_id={bill.id}",
+        # eSewa blindly appends "?data=" to these, so the bill id travels in
+        # the path; a query string of our own would be mangled into the first
+        # parameter's value.
+        success_url=f"{settings.payment_success_url.rstrip('/')}/{bill.id}",
+        failure_url=f"{settings.payment_failure_url.rstrip('/')}/{bill.id}",
     )
 
-    _fail_pending(bill.payments)
     session.add(
         Payment(
             restaurant_id=restaurant.id,
@@ -677,6 +812,16 @@ async def esewa_verify(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="No eSewa attempt with that transaction reference",
         )
+    if payment.status is not PaymentStatus.PENDING:
+        # Only the newest in-flight attempt may be confirmed. A superseded or
+        # already-failed transaction must never be able to settle this bill.
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                "This eSewa attempt already failed or was superseded. "
+                "Start a new payment from your bill."
+            ),
+        )
 
     if claimed_total:
         try:
@@ -745,12 +890,13 @@ async def esewa_verify(
 async def khalti_start(
     bill_id: uuid.UUID, session: AsyncSession = Depends(get_session)
 ) -> KhaltiInitOut:
-    bill = await _get_bill(session, bill_id)
+    bill = await _lock_bill(session, bill_id)
     restaurant = await _restaurant_for(session, bill)
     if bill.status is PaymentStatus.COMPLETED:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT, detail="Bill is already paid"
         )
+    await _guard_gateway_attempt(session, bill, restaurant)
     secret = _khalti_secret(restaurant)
     amount_paisa = npr_to_paisa(bill.grand_total_npr)
 
@@ -758,7 +904,9 @@ async def khalti_start(
         data = await khalti_initiate(
             secret,
             {
-                "return_url": f"{settings.payment_success_url}?bill_id={bill.id}",
+                # Khalti also appends its own "?pidx=…" to the return URL, so
+                # bill_id belongs in the path, never in a query string.
+                "return_url": f"{settings.payment_success_url.rstrip('/')}/{bill.id}",
                 "website_url": settings.public_base_url,
                 "amount": amount_paisa,
                 "purchase_order_id": f"bill-{bill.id}",
@@ -771,7 +919,6 @@ async def khalti_start(
         ) from exc
 
     pidx = str(data["pidx"])
-    _fail_pending(bill.payments)
     session.add(
         Payment(
             restaurant_id=restaurant.id,
@@ -824,6 +971,16 @@ async def khalti_verify(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="No Khalti attempt with that pidx",
+        )
+    if payment.status is not PaymentStatus.PENDING:
+        # A superseded or already-failed pidx must never settle this bill, even
+        # if Khalti later reports it Completed.
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                "This Khalti attempt already failed or was superseded. "
+                "Start a new payment from your bill."
+            ),
         )
 
     secret = _khalti_secret(restaurant)

@@ -53,7 +53,10 @@ services:
       # Uploaded dish photos. Back this up separately from PostgreSQL.
       - media:/app/media
     ports:
-      - "127.0.0.1:${BACKEND_PORT:-8000}:8000"
+      # Deliberately separate from the dev stack's BACKEND_PORT (18001): the
+      # Nginx vhost in README.md proxies to 127.0.0.1:8000, and the shared
+      # .env must not silently move the production API.
+      - "127.0.0.1:${PROD_BACKEND_PORT:-8000}:8000"
     depends_on:
       db:
         condition: service_healthy

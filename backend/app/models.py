@@ -443,6 +443,16 @@ class TableSession(TimestampMixin, Base):
         ),
         Index("ix_sessions_restaurant_status", "restaurant_id", "status"),
         Index("ix_sessions_restaurant_created", "restaurant_id", "created_at"),
+        # A table can only have one OPEN dine-in session, so two diners scanning
+        # the same QR at once cannot split into two sessions (and two bills).
+        # PAID/CLOSED sessions are excluded, so the table can be reused.
+        Index(
+            "uq_sessions_one_open_per_table",
+            "restaurant_id",
+            "table_id",
+            unique=True,
+            postgresql_where=text("status = 'OPEN' AND table_id IS NOT NULL"),
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -477,6 +487,14 @@ class Order(TimestampMixin, Base):
         UniqueConstraint(
             "restaurant_id", "order_number", name="uq_orders_restaurant_number"
         ),
+        # A client retry (timeout, offline replay) may present the same key; the
+        # endpoint returns the first order instead of creating a second one.
+        # NULLs are distinct in PostgreSQL, so orders without a key are fine.
+        UniqueConstraint(
+            "restaurant_id",
+            "idempotency_key",
+            name="uq_orders_restaurant_idempotency",
+        ),
         Index("ix_orders_restaurant_status", "restaurant_id", "status"),
         Index("ix_orders_restaurant_created", "restaurant_id", "created_at"),
         Index("ix_orders_session", "session_id"),
@@ -492,6 +510,8 @@ class Order(TimestampMixin, Base):
         ForeignKey("table_sessions.id", ondelete="RESTRICT"), nullable=False
     )
     order_number: Mapped[str] = mapped_column(String(16), nullable=False)  # "0042"
+    # Client-generated dedupe key for this submission attempt; unique per tenant.
+    idempotency_key: Mapped[str | None] = mapped_column(String(64))
     status: Mapped[OrderStatus] = mapped_column(
         _enum(OrderStatus, "order_status"),
         default=OrderStatus.PENDING,

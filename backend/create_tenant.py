@@ -12,9 +12,13 @@ Inside Docker Compose::
 
     docker compose exec backend python create_tenant.py ...
 
-The command is intentionally not idempotent for a *new* slug: if the slug or
-the email already exists it exits non-zero without changing anything, so a
-retry cannot silently reset a password.
+The command is intentionally not idempotent for a *new* slug: if the slug
+already exists it exits non-zero without changing anything, so a retry cannot
+silently reset a password.
+
+The owner email is scoped to the tenant: the same person may own several
+restaurants with one login email. ``/api/auth/login`` asks for
+``restaurant_slug`` when that email exists at more than one outlet.
 """
 
 from __future__ import annotations
@@ -25,7 +29,7 @@ import re
 import sys
 from decimal import Decimal, InvalidOperation
 
-from sqlalchemy import func, select
+from sqlalchemy import select
 
 from app.core.config import settings
 from app.core.money import quantize_npr
@@ -89,11 +93,9 @@ async def create(args: argparse.Namespace) -> int:
         if await session.scalar(select(Restaurant.id).where(Restaurant.slug == slug)):
             print(f"Restaurant slug '{slug}' already exists; nothing changed.", file=sys.stderr)
             return 1
-        if await session.scalar(
-            select(User.id).where(func.lower(User.email) == email)
-        ):
-            print(f"Staff email '{email}' already exists; nothing changed.", file=sys.stderr)
-            return 1
+        # The email is unique per restaurant, not globally: one owner may
+        # bootstrap several distinct restaurants (the slug check above is the
+        # duplicate-tenant guard).
 
         restaurant = Restaurant(
             name=name,

@@ -6,9 +6,10 @@
  *   outbox   – orders waiting for a connection (auto-increment id)
  *   sessions – last session snapshot for the bill drawer
  *
- * Private-mode Safari and some embedded webviews throw on `indexedDB.open`;
- * every helper swallows that and behaves as a cache miss instead of breaking
- * the app.
+ * Private-mode Safari and some embedded webviews throw on `indexedDB.open`.
+ * Cache helpers (menus, sessions) swallow that and behave as a cache miss,
+ * but ``idbAdd`` rejects: a queued order that was not written must never look
+ * like it was.
  */
 
 const DB_NAME = "tabletap";
@@ -85,12 +86,17 @@ export async function idbPut(
   }
 }
 
-export async function idbAdd(store: StoreName, value: unknown): Promise<number | null> {
-  try {
-    return await run<IDBValidKey>(store, "readwrite", (s) => s.add(value)) as number;
-  } catch {
-    return null;
-  }
+/**
+ * Adds a record and returns its key. Rejects when the write fails, so callers
+ * can keep the user's data (a cart must not be cleared for an order that was
+ * never persisted).
+ */
+export async function idbAdd(store: StoreName, value: unknown): Promise<number> {
+  return ((await run<IDBValidKey>(
+    store,
+    "readwrite",
+    (s) => s.add(value),
+  )) as number);
 }
 
 export async function idbPutValue(store: StoreName, value: unknown): Promise<void> {

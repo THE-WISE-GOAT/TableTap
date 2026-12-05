@@ -9,6 +9,27 @@ export type ActiveSession = {
   createdAt: number;
 };
 
+/** The route-derived identity of a menu: one tenant, one mode, one table. */
+export type SessionContext = Pick<ActiveSession, "slug" | "mode" | "tableToken">;
+
+/** `${slug}:${mode}:${tableToken ?? "takeaway"}` — the session's owner. */
+export function sessionContextKey(context: SessionContext): string {
+  return `${context.slug}:${context.mode}:${context.tableToken ?? "takeaway"}`;
+}
+
+/**
+ * A persisted session belongs to exactly one menu context. On a shared phone a
+ * diner at another restaurant (or another table) must never see it, so every
+ * read compares the stored tuple with the current route.
+ */
+export function sessionMatches(
+  session: ActiveSession | null | undefined,
+  context: SessionContext,
+): session is ActiveSession {
+  if (!session) return false;
+  return sessionContextKey(session) === sessionContextKey(context);
+}
+
 type SessionState = {
   active: ActiveSession | null;
   setActive: (session: ActiveSession) => void;

@@ -76,6 +76,8 @@ export type OrderPayload = {
   customer_name?: string | null;
   customer_phone?: string | null;
   notes?: string | null;
+  /** Stable per submission attempt; a replay returns the first order. */
+  idempotency_key?: string | null;
   items: OrderLinePayload[];
 };
 
@@ -272,4 +274,31 @@ export function startKhalti(billId: string): Promise<{
   amount_paisa: number;
 }> {
   return postJson(`/api/public/bills/${encodeURIComponent(billId)}/khalti/initiate`);
+}
+
+/**
+ * The gateway redirect is only a claim. These calls make the server ask the
+ * gateway and settle the bill, and they are the only way this app shows paid.
+ */
+export type EsewaVerifyPayload = {
+  data?: string;
+  transaction_uuid?: string;
+  total_amount?: string;
+};
+
+export function verifyEsewaPayment(
+  billId: string,
+  payload: EsewaVerifyPayload,
+): Promise<Bill> {
+  return postJson<Bill>(
+    `/api/public/bills/${encodeURIComponent(billId)}/esewa/verify`,
+    payload,
+  );
+}
+
+export function lookupKhaltiPayment(billId: string, pidx: string): Promise<Bill> {
+  return postJson<Bill>(
+    `/api/public/bills/${encodeURIComponent(billId)}/khalti/lookup`,
+    { pidx },
+  );
 }

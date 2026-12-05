@@ -40,6 +40,8 @@ export const useOutboxStore = create<OutboxState>((set, get) => ({
       attempts: 0,
       lastError: null,
     };
+    // Deliberately no catch: if the write fails (private mode, quota) the
+    // caller must hear about it and keep the cart instead of losing the order.
     await idbAdd("outbox", record);
     await get().refresh();
   },

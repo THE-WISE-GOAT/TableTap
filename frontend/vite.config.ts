@@ -4,8 +4,10 @@ import { VitePWA } from "vite-plugin-pwa";
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, ".", "");
-  const apiBaseUrl = env.VITE_API_BASE_URL || "http://localhost:8000";
-  const proxyTarget = env.VITE_PROXY_TARGET || "http://localhost:8000";
+  // Host ports published by docker-compose.yml (API 18001, Vite 15174). Inside
+  // the frontend container Compose sets VITE_PROXY_TARGET=http://backend:8000.
+  const apiBaseUrl = env.VITE_API_BASE_URL || "http://localhost:18001";
+  const proxyTarget = env.VITE_PROXY_TARGET || "http://localhost:18001";
 
   return {
     plugins: [
@@ -84,7 +86,9 @@ export default defineConfig(({ mode }) => {
       }),
     ],
     server: {
-      port: 5173,
+      // Running Vite on the host uses the published host port; in Docker the
+      // container keeps 5173 and Compose maps 15174 -> 5173 (--port 5173).
+      port: 15174,
       proxy: {
         "/api": { target: proxyTarget, changeOrigin: true },
         "/media": { target: proxyTarget, changeOrigin: true },

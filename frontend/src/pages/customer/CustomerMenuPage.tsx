@@ -10,7 +10,7 @@ import {
   cartTotalPaisa,
   useCartStore,
 } from "../../store/cart";
-import { useSessionStore } from "../../store/session";
+import { sessionMatches, useSessionStore } from "../../store/session";
 import { useOutboxStore } from "../../store/outbox";
 import { CartDrawer } from "./components/CartDrawer";
 import { DishCard } from "./components/DishCard";
@@ -34,7 +34,15 @@ export function CustomerMenuPage({ mode }: CustomerMenuPageProps) {
   const [searchParams] = useSearchParams();
   const tableToken = searchParams.get("k");
 
-  const { menu, status, error, fromCache, cachedAt, load } = useMenuStore();
+  const {
+    menu: loadedMenu,
+    status: menuStatus,
+    error: menuError,
+    fromCache: menuFromCache,
+    cachedAt: menuCachedAt,
+    requestKey: menuRequestKey,
+    load,
+  } = useMenuStore();
   const lang = usePreferences((state) => state.lang);
   const dataSaver = usePreferences((state) => state.dataSaver);
   const setLang = usePreferences((state) => state.setLang);
@@ -44,7 +52,8 @@ export function CustomerMenuPage({ mode }: CustomerMenuPageProps) {
   const ensureContext = useCartStore((state) => state.ensureContext);
   const addLine = useCartStore((state) => state.add);
 
-  const active = useSessionStore((state) => state.active);
+  const storedSession = useSessionStore((state) => state.active);
+  const clearSession = useSessionStore((state) => state.clear);
   const refreshOutbox = useOutboxStore((state) => state.refresh);
   const flushOutbox = useOutboxStore((state) => state.flush);
 
@@ -60,6 +69,26 @@ export function CustomerMenuPage({ mode }: CustomerMenuPageProps) {
   const protocol = mode === "dine_in" ? "dine_in" : "takeaway";
   const canLoad = mode === "takeaway" || Boolean(tableToken);
   const contextKey = menuCacheKey(slug, mode, tableToken);
+
+  // Only a menu fetched for this exact route may render. load() clears the
+  // store when the context changes, but this also covers the render that
+  // happens before its effect runs.
+  const menuIsCurrent = menuRequestKey === contextKey;
+  const menu = menuIsCurrent ? loadedMenu : null;
+  const status = menuIsCurrent ? menuStatus : "loading";
+  const error = menuIsCurrent ? menuError : null;
+  const fromCache = menuIsCurrent && menuFromCache;
+  const cachedAt = menuIsCurrent ? menuCachedAt : null;
+
+  // A session belongs to one restaurant/table. Ignore anything else so a
+  // shared phone never shows a previous diner's order or bill controls.
+  const active = sessionMatches(storedSession, {
+    slug,
+    mode: protocol,
+    tableToken,
+  })
+    ? storedSession
+    : null;
 
   useEffect(() => {
     ensureContext(contextKey);
@@ -78,6 +107,18 @@ export function CustomerMenuPage({ mode }: CustomerMenuPageProps) {
       if (online) await flushOutbox();
     })();
   }, [refreshOutbox, flushOutbox, online]);
+
+  // Drop a session left behind by another diner or table rather than keeping
+  // it around for a later visit to resume.
+  useEffect(() => {
+    if (!canLoad || !storedSession) return;
+    if (
+      sessionMatches(storedSession, { slug, mode: protocol, tableToken })
+    ) {
+      return;
+    }
+    clearSession();
+  }, [canLoad, storedSession, clearSession, slug, protocol, tableToken]);
 
   const categories = useMemo(
     () =>

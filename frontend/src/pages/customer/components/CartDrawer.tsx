@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   NetworkError,
   submitOrder,
@@ -22,6 +22,30 @@ type CartDrawerProps = {
   onSent: (sessionId: string | null) => void;
 };
 
+/**
+ * A UUID for one cart submission. The same key is reused when the cart is
+ * retried (timeout, offline queue) so the server can dedupe the attempt.
+ */
+function makeIdempotencyKey(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  const bytes = new Uint8Array(16);
+  if (typeof crypto !== "undefined" && crypto.getRandomValues) {
+    crypto.getRandomValues(bytes);
+  } else {
+    for (let index = 0; index < bytes.length; index += 1) {
+      bytes[index] = Math.floor(Math.random() * 256);
+    }
+  }
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = Array.from(bytes, (byte) =>
+    byte.toString(16).padStart(2, "0"),
+  ).join("");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
 export function CartDrawer({
   open,
   onClose,
@@ -43,6 +67,9 @@ export function CartDrawer({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const t = (key: Parameters<typeof translate>[1]) => translate(lang, key);
+  // The key follows the exact payload: an unchanged cart retried after a
+  // timeout keeps the same key, while an edited cart starts a new attempt.
+  const submission = useRef<{ signature: string; key: string } | null>(null);
 
   const totalPaisa = cartTotalPaisa(lines);
 
@@ -65,9 +92,30 @@ export function CartDrawer({
       })),
     };
 
+    const signature = JSON.stringify(payload);
+    if (submission.current?.signature !== signature) {
+      submission.current = { signature, key: makeIdempotencyKey() };
+    }
+    payload.idempotency_key = submission.current.key;
+
+    // The cart may only be cleared once the order is somewhere durable: in the
+    // outbox (IndexedDB) or accepted by the server.
+    const queueOrder = async (): Promise<boolean> => {
+      try {
+        await enqueue(slug, payload);
+        return true;
+      } catch {
+        // Private browsing or a full quota: keep the items so the diner can
+        // retry without re-picking everything.
+        setError(t("saveOrderFailed"));
+        return false;
+      }
+    };
+
     try {
       if (!online) {
-        await enqueue(slug, payload);
+        if (!(await queueOrder())) return;
+        submission.current = null;
         clear();
         onSent(null);
         return;
@@ -81,11 +129,13 @@ export function CartDrawer({
         tableToken,
         createdAt: Date.now(),
       });
+      submission.current = null;
       clear();
       onSent(result.session_id);
     } catch (sendError) {
       if (sendError instanceof NetworkError) {
-        await enqueue(slug, payload);
+        if (!(await queueOrder())) return;
+        submission.current = null;
         clear();
         onSent(null);
       } else {

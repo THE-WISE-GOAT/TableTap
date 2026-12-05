@@ -188,7 +188,29 @@ async def khalti_lookup(secret_key: str, pidx: str) -> dict[str, Any]:
         raise GatewayError("Khalti lookup is unreachable") from exc
 
     if response.status_code >= 400:
-        raise GatewayError(f"Khalti lookup failed ({response.status_code})")
+        # Khalti answers 400 for "User canceled" and "Expired" but still puts
+        # the status in the body. That is a definitive answer about the attempt,
+        # not an outage, so it must reach the caller instead of a 502.
+        try:
+            rejected = response.json()
+        except ValueError:
+            rejected = None
+        if isinstance(rejected, dict) and str(rejected.get("status") or "") in {
+            "Completed",
+            "Pending",
+            "Initiated",
+            "User canceled",
+            "Expired",
+            "Refunded",
+        }:
+            return rejected
+        detail = ""
+        if isinstance(rejected, dict):
+            detail = str(rejected.get("detail") or rejected.get("error_key") or "")
+        raise GatewayError(
+            f"Khalti lookup failed ({response.status_code})"
+            + (f": {detail}" if detail else "")
+        )
     try:
         data = response.json()
     except ValueError as exc:

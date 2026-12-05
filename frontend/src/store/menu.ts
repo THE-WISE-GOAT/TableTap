@@ -15,6 +15,10 @@ type MenuState = {
   error: string | null;
   fromCache: boolean;
   cachedAt: number | null;
+  /** Cache key of the menu in `menu` (null before the first load). */
+  requestKey: string | null;
+  /** Monotonic id of the latest load; older responses are discarded. */
+  requestSeq: number;
   load: (slug: string, options: LoadOptions) => Promise<void>;
 };
 
@@ -26,27 +30,52 @@ export function menuCacheKey(
   return `${slug}|${mode}|${tableToken ?? ""}`;
 }
 
-export const useMenuStore = create<MenuState>((set) => ({
+export const useMenuStore = create<MenuState>((set, get) => ({
   menu: null,
   status: "idle",
   error: null,
   fromCache: false,
   cachedAt: null,
+  requestKey: null,
+  requestSeq: 0,
 
   load: async (slug, options) => {
-    set({ status: "loading", error: null });
+    const tableToken = options.tableToken ?? null;
+    const key = menuCacheKey(slug, options.mode, tableToken);
+    const seq = get().requestSeq + 1;
+    const sameContext = get().requestKey === key;
 
-    const key = menuCacheKey(slug, options.mode, options.tableToken ?? null);
+    // When the route moves to another restaurant/table/mode, drop the previous
+    // menu immediately: the old tenant's dishes and prices must not render for
+    // even one frame while the new menu is in flight.
+    set({
+      requestSeq: seq,
+      requestKey: key,
+      status: "loading",
+      error: null,
+      menu: sameContext ? get().menu : null,
+      fromCache: sameContext ? get().fromCache : false,
+      cachedAt: sameContext ? get().cachedAt : null,
+    });
+
+    const isLatest = () => get().requestSeq === seq;
 
     try {
       const menu = await fetchMenuContext(slug, options);
       const cachedAt = Date.now();
-      set({ menu, status: "ready", error: null, fromCache: false, cachedAt });
-      // The first successful fetch is what makes the menu browsable offline.
+      // Cache the payload under its own context key even if the diner has
+      // already navigated on: it is valid for that key, never for the new one.
       void idbPut("menus", key, { menu, cachedAt } satisfies CachedMenu);
+      if (!isLatest()) return;
+      set({ menu, status: "ready", error: null, fromCache: false, cachedAt });
     } catch (error) {
+      // A slow failure from an abandoned context must not clobber the menu the
+      // diner is now looking at.
+      if (!isLatest()) return;
+
       if (error instanceof NetworkError) {
         const cached = await idbGet<CachedMenu>("menus", key);
+        if (!isLatest()) return;
         if (cached) {
           set({
             menu: cached.menu,

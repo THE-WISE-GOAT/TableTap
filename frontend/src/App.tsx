@@ -44,12 +44,14 @@ export default function App() {
       />
       <Route path="/staff/:slug" element={<StaffApp />} />
       <Route path="/admin/:slug" element={<AdminApp />} />
+      {/* The bill id comes from the path: both gateways append their own
+          "?data="/"?pidx=" to the return URL and would mangle a query string. */}
       <Route
-        path="/payment/success"
+        path="/payment/success/:billId?"
         element={<PaymentReturnPage outcome="success" />}
       />
       <Route
-        path="/payment/failure"
+        path="/payment/failure/:billId?"
         element={<PaymentReturnPage outcome="failure" />}
       />
       <Route
