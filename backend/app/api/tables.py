@@ -13,6 +13,7 @@ import uuid
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import (
@@ -134,7 +135,16 @@ async def create_table(
         label=(payload.label or "").strip() or None,
     )
     session.add(table)
-    await session.commit()
+    try:
+        await session.commit()
+    except IntegrityError:
+        # Two staff can add the same number at once; the unique constraint is
+        # the authority, the pre-check above only saves a round trip.
+        await session.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Table {table_number} already exists",
+        ) from None
     await session.refresh(table)
     return _table_out(restaurant, table)
 

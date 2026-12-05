@@ -1,4 +1,5 @@
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
+import { useDialogFocus } from "../../../lib/useDialogFocus";
 
 type SheetProps = {
   open: boolean;
@@ -11,6 +12,9 @@ type SheetProps = {
 
 /** Mobile-first bottom sheet: scroll-locked, Escape-dismissable, safe-area aware. */
 export function Sheet({ open, onClose, title, subtitle, children, footer }: SheetProps) {
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useDialogFocus(open, dialogRef);
+
   useEffect(() => {
     if (!open) return;
     const onKey = (event: KeyboardEvent) => {
@@ -34,10 +38,12 @@ export function Sheet({ open, onClose, title, subtitle, children, footer }: Shee
       onClick={onClose}
     >
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className="flex max-h-[90dvh] w-full max-w-lg flex-col rounded-t-2xl bg-white shadow-2xl"
+        tabIndex={-1}
+        className="flex max-h-[90dvh] w-full max-w-lg flex-col rounded-t-2xl bg-white shadow-2xl outline-none"
         onClick={(event) => event.stopPropagation()}
       >
         <div className="flex items-start justify-between gap-3 border-b border-stone-100 px-4 py-3">

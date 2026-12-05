@@ -670,7 +670,9 @@ export DATABASE_URL="postgresql+asyncpg://$(whoami)@localhost:5432/tabletap"
 
 alembic upgrade head
 python seed.py
-uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
+# 18001 is the API port the rest of the dev setup expects (API_BASE_URL,
+# BACKEND_CORS_ORIGINS and Vite's VITE_PROXY_TARGET default).
+uvicorn app.main:app --reload --host 127.0.0.1 --port 18001
 ```
 
 Settings are read from the process environment first, then `.env` in the current
@@ -687,7 +689,10 @@ npm run dev        # http://localhost:15174
 
 Vite proxies `/api` to `VITE_PROXY_TARGET` (default `http://localhost:18001`), so
 the app works without CORS during development; the direct
-`VITE_API_BASE_URL` is used when the two are served from different hosts.
+`VITE_API_BASE_URL` is used when the two are served from different hosts. The
+default already matches the `uvicorn --port 18001` above — if you start the
+backend on a different port, export `VITE_PROXY_TARGET` and `VITE_API_BASE_URL`
+with that port before `npm run dev`.
 
 ### Demo accounts
 

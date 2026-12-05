@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import {
   ApiError,
@@ -7,6 +7,11 @@ import {
   verifyEsewaPayment,
   type Bill,
 } from "../../lib/api";
+import {
+  forgetPendingPayment,
+  readPendingPayment,
+} from "../../lib/pendingPayment";
+import { useSessionStore } from "../../store/session";
 
 /**
  * The gateway redirects the WebView here. The redirect is only a claim: this
@@ -108,8 +113,8 @@ function failureFor(
 
   return {
     kind: "error",
-    title: "We could not confirm the payment",
-    message: `${message} If money left your account, check again — the bill only shows paid once the gateway confirms it.`,
+    title: "Not confirmed yet",
+    message: `${message} If money left your account, wait a moment and check again — do not pay twice. The bill only shows paid once the gateway confirms it, and staff can check this bill at the counter.`,
     canRetry: true,
   };
 }
@@ -119,6 +124,23 @@ export function PaymentReturnPage({ outcome }: { outcome: "success" | "failure" 
   const [params] = useSearchParams();
   const { billId, data, pidx, status, transactionUuid, totalAmount } =
     readPaymentReturn(params, pathBillId);
+
+  // The return URL wins; when it carries no reference (eSewa's failure
+  // redirect can be bare) fall back to the attempt this tab started. Either
+  // way the gateway is asked before this page says anything about the money.
+  const pending = useMemo(
+    () => (billId ? readPendingPayment(billId) : null),
+    [billId],
+  );
+  const gatewayPidx = pidx ?? pending?.pidx ?? null;
+  const gatewayData = data;
+  const gatewayTransaction =
+    transactionUuid ?? pending?.transactionUuid ?? null;
+  const gatewayTotal = totalAmount ?? pending?.totalAmount ?? null;
+  const khaltiReturn = Boolean(gatewayPidx);
+  const hasReference = Boolean(
+    gatewayPidx || gatewayData || gatewayTransaction,
+  );
 
   const [verification, setVerification] = useState<Verification>({
     kind: "verifying",
@@ -133,7 +155,6 @@ export function PaymentReturnPage({ outcome }: { outcome: "success" | "failure" 
   }, []);
 
   const confirm = useCallback(async () => {
-    if (outcome !== "success") return;
     setVerification({ kind: "verifying" });
 
     if (!billId) {
@@ -141,79 +162,79 @@ export function PaymentReturnPage({ outcome }: { outcome: "success" | "failure" 
         kind: "error",
         title: "Payment return is incomplete",
         message:
-          "This link is missing the bill it belongs to. Open your order from the menu to check whether it was paid.",
+          "This link is missing the bill it belongs to. Open your order from the menu to check whether it was paid before trying again.",
         canRetry: false,
       });
       return;
     }
 
-    if (!pidx && !data) {
-      setVerification({
-        kind: "error",
-        title: "Nothing to verify yet",
-        message:
-          "The gateway did not send a payment reference back. Open your bill from the menu and check its status before paying again.",
-        canRetry: false,
-      });
+    if (!hasReference) {
+      // Nothing can be verified, so the failure URL may only be read as a
+      // cancellation. With a reference we always ask the gateway first.
+      setVerification(
+        outcome === "failure"
+          ? {
+              kind: "error",
+              title: "Payment cancelled",
+              message:
+                "The gateway returned to this page without a payment reference, so there is nothing to confirm. No payment was settled on your bill — start again from your order or pay at the counter.",
+              canRetry: false,
+            }
+          : {
+              kind: "error",
+              title: "Nothing to verify yet",
+              message:
+                "The gateway did not send a payment reference back. Open your bill from the menu and check its status before paying again.",
+              canRetry: false,
+            },
+      );
       return;
     }
 
     try {
-      const bill = pidx
-        ? await lookupKhaltiPayment(billId, pidx)
+      const bill = gatewayPidx
+        ? await lookupKhaltiPayment(billId, gatewayPidx)
         : await verifyEsewaPayment(billId, {
-            ...(data ? { data } : {}),
-            ...(transactionUuid ? { transaction_uuid: transactionUuid } : {}),
-            ...(totalAmount ? { total_amount: totalAmount } : {}),
+            ...(gatewayData ? { data: gatewayData } : {}),
+            ...(gatewayTransaction
+              ? { transaction_uuid: gatewayTransaction }
+              : {}),
+            ...(gatewayTotal ? { total_amount: gatewayTotal } : {}),
           });
       if (!alive.current) return;
+      // The visit is settled: neither the gateway attempt nor the customer
+      // session should survive into the next diner's visit.
+      forgetPendingPayment(billId);
+      useSessionStore.getState().clear();
       setVerification({ kind: "paid", bill });
     } catch (error) {
       if (!alive.current) return;
-      setVerification(
-        failureFor(error, {
-          gatewayStatus: status,
-          khalti: Boolean(pidx),
-        }),
-      );
+      const failure = failureFor(error, {
+        gatewayStatus: status,
+        khalti: khaltiReturn,
+      });
+      // A cancelled or closed attempt will never settle; forget it so it
+      // cannot be mistaken for the next attempt.
+      if (failure.kind === "error" && !failure.canRetry) {
+        forgetPendingPayment(billId);
+      }
+      setVerification(failure);
     }
-  }, [outcome, billId, pidx, data, transactionUuid, totalAmount, status]);
+  }, [
+    outcome,
+    billId,
+    gatewayPidx,
+    gatewayData,
+    gatewayTransaction,
+    gatewayTotal,
+    hasReference,
+    khaltiReturn,
+    status,
+  ]);
 
   useEffect(() => {
     void confirm();
   }, [confirm]);
-
-  if (outcome === "failure") {
-    return (
-      <main className="mx-auto flex min-h-dvh max-w-lg flex-col justify-center px-6 py-16">
-        <span
-          className="flex h-12 w-12 items-center justify-center rounded-full bg-amber-100 text-xl text-amber-700"
-          aria-hidden="true"
-        >
-          !
-        </span>
-        <h1 className="mt-4 text-2xl font-bold text-stone-900">
-          Payment cancelled
-        </h1>
-        <p className="mt-3 text-sm leading-relaxed text-stone-600">
-          Nothing has been charged. You can try again or pay at the counter.
-        </p>
-
-        {billId ? (
-          <p className="mt-4 break-all rounded-lg bg-stone-100 px-3 py-2 text-[10px] text-stone-500">
-            Bill {billId}
-          </p>
-        ) : null}
-
-        <Link
-          to="/"
-          className="mt-6 inline-flex justify-center rounded-xl bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white"
-        >
-          Back to the menu
-        </Link>
-      </main>
-    );
-  }
 
   if (verification.kind === "paid") {
     const bill = verification.bill;
@@ -313,7 +334,11 @@ export function PaymentReturnPage({ outcome }: { outcome: "success" | "failure" 
     );
   }
 
-  const gatewayName = pidx ? "Khalti" : data ? "eSewa" : "the gateway";
+  const gatewayName = gatewayPidx
+    ? "Khalti"
+    : gatewayData || gatewayTransaction
+      ? "eSewa"
+      : "the gateway";
 
   return (
     <main className="mx-auto flex min-h-dvh max-w-lg flex-col justify-center px-6 py-16">

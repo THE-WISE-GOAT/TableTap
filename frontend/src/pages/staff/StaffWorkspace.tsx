@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, Navigate, useParams } from "react-router-dom";
 import { AnalyticsView } from "../admin/AnalyticsView";
 import { MenuBuilderView } from "../admin/MenuBuilderView";
 import { ModifierBuilderView } from "../admin/ModifierBuilderView";
@@ -55,6 +55,12 @@ export function StaffWorkspace({ mode }: { mode: "staff" | "admin" }) {
 
   if (!session) {
     return <LoginView slug={slug} area={mode} notice={notice} />;
+  }
+
+  // The token belongs to one restaurant. Never render Restaurant A's workspace
+  // under Restaurant B's URL: send the session to its own slug instead.
+  if (session.restaurant.slug !== slug) {
+    return <Navigate to={`/${mode}/${session.restaurant.slug}`} replace />;
   }
 
   if (mode === "admin" && session.user.role !== "ADMIN") {

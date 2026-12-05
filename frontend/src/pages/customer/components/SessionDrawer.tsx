@@ -10,6 +10,8 @@ import {
 import { formatNpr } from "../../../lib/money";
 import { translate, type Lang, type StringKey } from "../../../lib/i18n";
 import { idbGet, idbPut } from "../../../lib/idb";
+import { rememberPendingPayment } from "../../../lib/pendingPayment";
+import { useSessionStore } from "../../../store/session";
 import { Sheet } from "./Sheet";
 
 type SessionDrawerProps = {
@@ -92,6 +94,11 @@ export function SessionDrawer({ open, onClose, sessionId, lang }: SessionDrawerP
         setStatus("ready");
         setOffline(false);
         setError(null);
+        if (data.bill?.status === "COMPLETED") {
+          // Paid: the visit is over. Drop the stored session so a later scan
+          // of the same table cannot resume this diner's bill.
+          useSessionStore.getState().clear();
+        }
         void idbPut("sessions", sessionId, {
           tracker: data,
           cachedAt: Date.now(),
@@ -214,6 +221,15 @@ export function SessionDrawer({ open, onClose, sessionId, lang }: SessionDrawerP
     try {
       const billId = await ensureBillId();
       const init = await startEsewa(billId);
+      // eSewa's failure redirect can arrive bare; remember the attempt so the
+      // return page can still verify it instead of assuming nothing happened.
+      rememberPendingPayment({
+        billId,
+        gateway: "esewa",
+        transactionUuid: init.transaction_uuid,
+        pidx: null,
+        totalAmount: init.total_amount_npr ?? null,
+      });
       submitEsewaForm(init.payment_url, init.fields);
     } catch (paymentError) {
       setActionError(paymentErrorText(paymentError));
@@ -228,6 +244,13 @@ export function SessionDrawer({ open, onClose, sessionId, lang }: SessionDrawerP
     try {
       const billId = await ensureBillId();
       const init = await startKhalti(billId);
+      rememberPendingPayment({
+        billId,
+        gateway: "khalti",
+        transactionUuid: null,
+        pidx: init.pidx,
+        totalAmount: null,
+      });
       window.location.assign(init.payment_url);
     } catch (paymentError) {
       setActionError(paymentErrorText(paymentError));
