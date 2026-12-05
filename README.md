@@ -622,11 +622,11 @@ docker compose exec backend python seed.py
 Open:
 
 - Customer menu — the tokenised URL printed by the seed, e.g.
-  `http://localhost:5173/r/himalayan-spice/t/04?k=<qr_token>` (a table link
+  `http://localhost:15174/r/himalayan-spice/t/04?k=<qr_token>` (a table link
   without `?k=` deliberately shows a scan prompt)
-- Takeaway — <http://localhost:5173/r/himalayan-spice/takeaway>
-- API docs — <http://localhost:8000/docs>
-- Health — <http://localhost:8000/health>
+- Takeaway — <http://localhost:15174/r/himalayan-spice/takeaway>
+- API docs — <http://localhost:18001/docs>
+- Health — <http://localhost:18001/health>
 
 Useful commands:
 
@@ -643,7 +643,7 @@ docker compose down -v                             # stop, wipe the database
 
 > **Ports are bound to `127.0.0.1` deliberately.** The database is never exposed
 > to the café Wi-Fi. If you need to test from a phone on the same network, use a
-> tunnel (`cloudflared tunnel --url http://localhost:5173`) rather than changing
+> tunnel (`cloudflared tunnel --url http://localhost:15174`) rather than changing
 > the binding.
 
 ### Option B — manual setup
@@ -670,7 +670,9 @@ export DATABASE_URL="postgresql+asyncpg://$(whoami)@localhost:5432/tabletap"
 
 alembic upgrade head
 python seed.py
-uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
+# 18001 is the API port the rest of the dev setup expects (API_BASE_URL,
+# BACKEND_CORS_ORIGINS and Vite's VITE_PROXY_TARGET default).
+uvicorn app.main:app --reload --host 127.0.0.1 --port 18001
 ```
 
 Settings are read from the process environment first, then `.env` in the current
@@ -682,12 +684,15 @@ Frontend (second terminal):
 ```bash
 cd frontend
 npm ci
-npm run dev        # http://localhost:5173
+npm run dev        # http://localhost:15174
 ```
 
-Vite proxies `/api` to `VITE_PROXY_TARGET` (default `http://localhost:8000`), so
+Vite proxies `/api` to `VITE_PROXY_TARGET` (default `http://localhost:18001`), so
 the app works without CORS during development; the direct
-`VITE_API_BASE_URL` is used when the two are served from different hosts.
+`VITE_API_BASE_URL` is used when the two are served from different hosts. The
+default already matches the `uvicorn --port 18001` above — if you start the
+backend on a different port, export `VITE_PROXY_TARGET` and `VITE_API_BASE_URL`
+with that port before `npm run dev`.
 
 ### Demo accounts
 
@@ -705,19 +710,19 @@ tags, and four modifier groups.
 ### Smoke test
 
 ```bash
-curl -s http://localhost:8000/health | jq
+curl -s http://localhost:18001/health | jq
 
 # The table's QR token is the credential a real diner's phone carries.
 TABLE_TOKEN=$(docker compose exec -T db psql -U tabletap -d tabletap -tAc \
   "select qr_token from restaurant_tables where table_number='01'" | tr -d '\r\n ')
-curl -s "http://localhost:8000/api/public/r/himalayan-spice/context?mode=dine_in&table=$TABLE_TOKEN" \
+curl -s "http://localhost:18001/api/public/r/himalayan-spice/context?mode=dine_in&table=$TABLE_TOKEN" \
   | jq '.restaurant.name, (.categories | length), .categories[0].items[0].base_price_npr'
 
 # Staff login, then the table list (staff can read; only admins can create).
-STAFF_TOKEN=$(curl -s -X POST http://localhost:8000/api/auth/login \
+STAFF_TOKEN=$(curl -s -X POST http://localhost:18001/api/auth/login \
   -H 'Content-Type: application/json' \
   -d '{"email":"staff@himalayanspice.test","password":"Staff@123"}' | jq -r .access_token)
-curl -s http://localhost:8000/api/staff/r/himalayan-spice/tables \
+curl -s http://localhost:18001/api/staff/r/himalayan-spice/tables \
   -H "Authorization: Bearer $STAFF_TOKEN" | jq '.[].table_number'
 ```
 
@@ -753,11 +758,12 @@ Copy `.env.example` to `.env`. Compose passes the file to the backend and its ow
 | `ENV` | `development` | `production` enables strict checks and disables `/docs` |
 | `APP_NAME` | `TableTap` | Shown in health and email templates |
 | `SECRET_KEY` | dev placeholder | **Must** be 32+ random bytes in any shared environment; signing key for JWTs |
-| `PUBLIC_BASE_URL` | `http://localhost:5173` | Used to build QR links |
-| `API_BASE_URL` | `http://localhost:8000` | Used in seed output and callbacks |
-| `BACKEND_PORT` | `8000` | Host port Compose publishes for the API |
-| `FRONTEND_PORT` | `5173` | Host port Compose publishes for Vite |
-| `BACKEND_CORS_ORIGINS` | `http://localhost:5173,…` | Comma-separated exact origins; no wildcards in production |
+| `PUBLIC_BASE_URL` | `http://localhost:15174` | Used to build QR links |
+| `API_BASE_URL` | `http://localhost:18001` | Used in seed output and callbacks |
+| `BACKEND_PORT` | `18001` | Host port Compose publishes for the API |
+| `FRONTEND_PORT` | `15174` | Host port Compose publishes for Vite |
+| `PROD_BACKEND_PORT` | `8000` | Host port the production compose publishes for the API (Nginx proxy target) |
+| `BACKEND_CORS_ORIGINS` | `http://localhost:15174,…` | Comma-separated exact origins; no wildcards in production |
 | `LOG_LEVEL` | `INFO` | |
 
 ### Auth
@@ -773,7 +779,7 @@ Copy `.env.example` to `.env`. Compose passes the file to the backend and its ow
 | Variable | Default | Notes |
 | --- | --- | --- |
 | `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB` | `tabletap` / `tabletap_dev_password` / `tabletap` | Compose initialises the container from these |
-| `POSTGRES_PORT` | `5432` | Host port, bound to 127.0.0.1 |
+| `POSTGRES_PORT` | `55432` | Host port, bound to 127.0.0.1 |
 | `DATABASE_URL` | `postgresql+asyncpg://…@db:5432/tabletap` | Must use the `postgresql+asyncpg` driver; `db` inside Compose, `localhost` outside |
 | `DB_ECHO` | `false` | Log every SQL statement (noisy) |
 | `DB_POOL_SIZE` / `DB_MAX_OVERFLOW` | `10` / `20` | Keep `pool_size × workers` below PostgreSQL's `max_connections` |
@@ -791,7 +797,7 @@ Copy `.env.example` to `.env`. Compose passes the file to the backend and its ow
 | `KHALTI_BASE_URL` | `https://dev.khalti.com/api/v2` | Sandbox API base |
 | `KHALTI_SECRET_KEY` | *(empty)* | From `test-admin.khalti.com` in sandbox |
 | `KHALTI_PUBLIC_KEY` | *(empty)* | Only for client-side SDKs; not used by the web checkout |
-| `PAYMENT_SUCCESS_URL` / `PAYMENT_FAILURE_URL` | `http://localhost:5173/payment/…` | Where the gateway returns the customer |
+| `PAYMENT_SUCCESS_URL` / `PAYMENT_FAILURE_URL` | `http://localhost:15174/payment/…` | Where the gateway returns the customer |
 | `PAYMENT_TIMEOUT_SECONDS` | `900` | Abandon an initiated payment after 15 min |
 
 ### Tenancy
@@ -806,9 +812,9 @@ Copy `.env.example` to `.env`. Compose passes the file to the backend and its ow
 
 | Variable | Default | Notes |
 | --- | --- | --- |
-| `VITE_API_BASE_URL` | `http://localhost:8000` | **Browser-facing**; baked into the bundle at build time |
+| `VITE_API_BASE_URL` | `http://localhost:18001` | **Browser-facing**; baked into the bundle at build time |
 | `VITE_APP_NAME` | `TableTap` | |
-| `VITE_PROXY_TARGET` | `http://localhost:8000` | Dev-server proxy target (`http://backend:8000` in Compose) |
+| `VITE_PROXY_TARGET` | `http://localhost:18001` | Dev-server proxy target (`http://backend:8000` in Compose) |
 
 > Only `VITE_*` values reach the browser, and they are embedded in the built
 > JavaScript — never put a secret behind a `VITE_` name. Gateway secrets are read
@@ -964,8 +970,8 @@ curl -X POST https://dev.khalti.com/api/v2/epayment/initiate/ \
   -H "Authorization: Key $KHALTI_SECRET_KEY" \
   -H "Content-Type: application/json" \
   -d '{
-    "return_url": "http://localhost:5173/payment/callback",
-    "website_url": "http://localhost:5173",
+    "return_url": "http://localhost:15174/payment/callback",
+    "website_url": "http://localhost:15174",
     "amount": 45050,
     "purchase_order_id": "ord-1042",
     "purchase_order_name": "Himalayan Spice Table 04"
@@ -1197,14 +1203,14 @@ bank settlement and file VAT per the restaurant's schedule.
 No automated test suite is committed yet. The recipes below were run against the
 seeded stack as a 48-check review (tenant isolation, price tampering, eSewa/Khalti
 replay and concurrency) and can be repeated on any environment. They assume
-`jq`, a seeded database, and the Compose stack on `localhost:8000`.
+`jq`, a seeded database, and the Compose stack on `localhost:18001`.
 
 ### 12.1 Security review recipes
 
 Set up tokens and a disposable second tenant:
 
 ```bash
-export BASE=http://localhost:8000
+export BASE=http://localhost:18001
 login() {
   curl -s -X POST "$BASE/api/auth/login" -H 'content-type: application/json' \
     -d "{\"email\":\"$1\",\"password\":\"$2\",\"restaurant_slug\":\"$3\"}" \
@@ -1571,7 +1577,7 @@ waiting for a port scan. Values that must differ from the template:
 | `PAYMENT_FAILURE_URL` | `https://order.example.com/payment/failure` |
 | `ESEWA_ENV`, `ESEWA_PRODUCT_CODE`, `ESEWA_SECRET_KEY`, `ESEWA_FORM_URL`, `ESEWA_STATUS_URL` | live merchant values from eSewa (`https://epay.esewa.com.np/api/epay/main/v2/form`, `https://esewa.com.np/api/epay/transaction/status/`). The template's `EPAYTEST` pair is shared sandbox data and the API does **not** reject it, so check this row by hand. |
 | `KHALTI_ENV`, `KHALTI_BASE_URL`, `KHALTI_SECRET_KEY` | live values from Khalti; `https://khalti.com/api/v2` for production |
-| `BACKEND_PORT` | `8000` (published on loopback only) |
+| `PROD_BACKEND_PORT` | `8000` (published on loopback only) |
 | `LOG_LEVEL` | `INFO` |
 
 A tenant can override the gateway keys in **Admin → Settings**; those per-tenant
@@ -1598,8 +1604,10 @@ docker compose -f docker-compose.prod.yml exec backend python create_tenant.py \
 ```
 
 It prints the staff and admin URLs (never the password), and exits non-zero
-without touching anything if the slug or email already exists, so a retried
-deploy cannot silently reset an owner's password. Add cooks and cashiers from
+without touching anything if the slug already exists, so a retried deploy
+cannot silently reset an owner's password. The owner email is scoped to the
+tenant, so the same person can bootstrap several restaurants with one login
+email (sign-in then asks for the restaurant slug). Add cooks and cashiers from
 **Admin → Team** once the owner can sign in.
 
 ### 14.4 Build and publish the frontend

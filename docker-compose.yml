@@ -4,6 +4,11 @@ name: tabletap
 # Copy .env.example to .env before the first run.
 # All published ports are bound to 127.0.0.1 so a café's shared Wi-Fi cannot
 # reach the database or the API directly.
+#
+# Host ports are parameters so TableTap can sit next to other local projects:
+#   db 127.0.0.1:55432 -> 5432, API 127.0.0.1:18001 -> 8000,
+#   Vite 127.0.0.1:15174 -> 5173. Service-to-service traffic keeps using the
+#   compose hostnames and container ports (db:5432, backend:8000).
 
 services:
   db:
@@ -17,7 +22,7 @@ services:
       # Collation matters for Nepali (Devanagari) menu names.
       POSTGRES_INITDB_ARGS: "--encoding=UTF8 --locale=C"
     ports:
-      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+      - "127.0.0.1:${POSTGRES_PORT:-55432}:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -43,14 +48,14 @@ services:
     environment:
       # Inside the compose network the database host is `db`, never localhost.
       DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-tabletap}:${POSTGRES_PASSWORD:-tabletap_dev_password}@db:5432/${POSTGRES_DB:-tabletap}
-      BACKEND_CORS_ORIGINS: ${BACKEND_CORS_ORIGINS:-http://localhost:5173,http://127.0.0.1:5173}
+      BACKEND_CORS_ORIGINS: ${BACKEND_CORS_ORIGINS:-http://localhost:15174,http://127.0.0.1:15174}
     command: >
       sh -c "alembic upgrade head &&
              uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload"
     volumes:
       - ./backend:/app
     ports:
-      - "127.0.0.1:${BACKEND_PORT:-8000}:8000"
+      - "127.0.0.1:${BACKEND_PORT:-18001}:8000"
     depends_on:
       db:
         condition: service_healthy
@@ -75,7 +80,7 @@ services:
     restart: unless-stopped
     environment:
       # Browser-facing URL (the phone's point of view).
-      VITE_API_BASE_URL: ${VITE_API_BASE_URL:-http://localhost:8000}
+      VITE_API_BASE_URL: ${VITE_API_BASE_URL:-http://localhost:18001}
       # Dev-server proxy target (the container's point of view).
       VITE_PROXY_TARGET: http://backend:8000
       VITE_APP_NAME: ${VITE_APP_NAME:-TableTap}
@@ -84,7 +89,7 @@ services:
       - ./frontend:/app
       - /app/node_modules
     ports:
-      - "127.0.0.1:${FRONTEND_PORT:-5173}:5173"
+      - "127.0.0.1:${FRONTEND_PORT:-15174}:5173"
     depends_on:
       backend:
         condition: service_started
