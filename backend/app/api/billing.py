@@ -18,6 +18,7 @@ from decimal import Decimal, InvalidOperation
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -617,10 +618,14 @@ async def get_session_tracker(
 async def generate_bill(
     session_id: uuid.UUID, session: AsyncSession = Depends(get_session)
 ) -> BillOut:
+    # Lock the session row before looking for its bill. Two concurrent taps
+    # (or a poll and a payment tap) then serialise here: one creates the bill,
+    # the other sees the committed row instead of racing uq_bills_session.
     dining_session = await session.scalar(
         select(TableSession)
         .where(TableSession.id == session_id)
         .options(selectinload(TableSession.table))
+        .with_for_update()
     )
     if dining_session is None:
         raise HTTPException(
@@ -633,19 +638,6 @@ async def generate_bill(
             status_code=status.HTTP_404_NOT_FOUND, detail="Restaurant not found"
         )
 
-    lines, subtotal = await _bill_lines(session, dining_session.id, restaurant.id)
-    if not lines:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="This session has no billable items",
-        )
-
-    totals = compute_bill_totals(
-        subtotal,
-        vat_percent=restaurant.vat_percent,
-        service_charge_percent=restaurant.service_charge_percent,
-    )
-
     bill = await session.scalar(
         select(Bill)
         .where(Bill.session_id == dining_session.id)
@@ -657,6 +649,34 @@ async def generate_bill(
             detail="This session has already been paid",
         )
 
+    lines, subtotal = await _bill_lines(session, dining_session.id, restaurant.id)
+    if not lines:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="This session has no billable items",
+        )
+
+    # An existing bill keeps the rates it was created with; only its items are
+    # recalculated. Reading the restaurant here would silently re-price an open
+    # bill after the owner edits VAT or the service charge. A legacy bill with
+    # no snapshot adopts the current rates once and stores them.
+    vat_percent = (
+        bill.vat_percent
+        if bill is not None and bill.vat_percent is not None
+        else restaurant.vat_percent
+    )
+    service_charge_percent = (
+        bill.service_charge_percent
+        if bill is not None and bill.service_charge_percent is not None
+        else restaurant.service_charge_percent
+    )
+
+    totals = compute_bill_totals(
+        subtotal,
+        vat_percent=vat_percent,
+        service_charge_percent=service_charge_percent,
+    )
+
     if bill is None:
         bill = Bill(
             restaurant_id=restaurant.id,
@@ -666,6 +686,8 @@ async def generate_bill(
             service_charge_npr=totals.service_charge,
             vat_npr=totals.vat,
             grand_total_npr=totals.grand_total,
+            vat_percent=vat_percent,
+            service_charge_percent=service_charge_percent,
             status=PaymentStatus.UNPAID,
         )
         session.add(bill)
@@ -676,6 +698,8 @@ async def generate_bill(
         bill.service_charge_npr = totals.service_charge
         bill.vat_npr = totals.vat
         bill.grand_total_npr = totals.grand_total
+        bill.vat_percent = vat_percent
+        bill.service_charge_percent = service_charge_percent
         if changed and bill.status is PaymentStatus.PENDING:
             # The bill grew while a gateway payment was in flight; that attempt
             # no longer matches the amount and must not settle this bill.
@@ -689,7 +713,32 @@ async def generate_bill(
     if dining_session.status is SessionStatus.OPEN:
         dining_session.status = SessionStatus.BILL_REQUESTED
 
-    await session.commit()
+    try:
+        await session.commit()
+    except IntegrityError:
+        # Belt and braces: if another path inserted the bill without taking the
+        # session lock, return the winner rather than a 500.
+        await session.rollback()
+        winner = await session.scalar(
+            select(Bill)
+            .where(Bill.session_id == session_id)
+            .options(
+                selectinload(Bill.payments),
+                selectinload(Bill.session).selectinload(TableSession.table),
+            )
+        )
+        if winner is None:
+            raise
+        winner_restaurant = await session.get(Restaurant, winner.restaurant_id)
+        if winner_restaurant is None or not winner_restaurant.is_active:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND, detail="Restaurant not found"
+            )
+        winner_lines, _ = await _bill_lines(
+            session, winner.session_id, winner.restaurant_id
+        )
+        return _bill_out(winner_restaurant, winner.session, winner, winner_lines)
+
     await session.refresh(bill)
     return _bill_out(restaurant, dining_session, bill, lines)
 

@@ -99,14 +99,18 @@ export function CustomerMenuPage({ mode }: CustomerMenuPageProps) {
     void load(slug, { mode: protocol, tableToken });
   }, [canLoad, load, protocol, slug, tableToken]);
 
-  // Restore the outbox from IndexedDB, then try to drain it immediately: an
-  // order queued before the app was closed should not wait for a re-connect.
+  // Restore this visit's outbox from IndexedDB, then drain only the orders
+  // queued for this exact restaurant, mode and table: an order left over from
+  // another diner or menu must never be submitted from here.
   useEffect(() => {
+    if (!canLoad) return;
     void (async () => {
       await refreshOutbox();
-      if (online) await flushOutbox();
+      if (online) {
+        await flushOutbox({ slug, mode: protocol, tableToken });
+      }
     })();
-  }, [refreshOutbox, flushOutbox, online]);
+  }, [canLoad, refreshOutbox, flushOutbox, online, slug, protocol, tableToken]);
 
   // Drop a session left behind by another diner or table rather than keeping
   // it around for a later visit to resume.

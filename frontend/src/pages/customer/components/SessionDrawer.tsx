@@ -176,8 +176,13 @@ export function SessionDrawer({ open, onClose, sessionId, lang }: SessionDrawerP
 
   async function ensureBillId(): Promise<string> {
     if (!sessionId) throw new Error("No session");
-    if (tracker?.bill) return tracker.bill.id;
+    // A settled bill is final: never regenerate (or re-price) it.
+    if (tracker?.bill?.status === "COMPLETED") return tracker.bill.id;
 
+    // Always ask the server for the bill, even when one is cached: items added
+    // after it was first generated are only on the bill once it is rebuilt.
+    // The backend recalculates the money from the session's orders using the
+    // rates frozen on the existing bill, so only the items change.
     const bill = await createBill(sessionId);
     setTracker((previous) =>
       previous

@@ -587,6 +587,11 @@ class Bill(TimestampMixin, Base):
     ``payment_method``/``gateway_ref``/``status`` mirror the latest payment
     attempt so a cashier screen needs one query; every attempt is still
     recorded in ``payments`` for reconciliation.
+
+    ``vat_percent``/``service_charge_percent`` are frozen when the bill is
+    first created. Regenerating an unpaid bill recalculates its money from the
+    session's current orders, but it must never pick up tax or service-charge
+    settings edited since then.
     """
 
     __tablename__ = "bills"
@@ -629,6 +634,10 @@ class Bill(TimestampMixin, Base):
     grand_total_npr: Mapped[Decimal] = mapped_column(
         Numeric(10, 2), default=Decimal("0.00"), nullable=False
     )
+    # The rates applied when this bill was created (NULL only on rows written
+    # before the snapshot existed; those adopt today's rates once).
+    vat_percent: Mapped[Decimal | None] = mapped_column(Numeric(5, 2))
+    service_charge_percent: Mapped[Decimal | None] = mapped_column(Numeric(5, 2))
     status: Mapped[PaymentStatus] = mapped_column(
         _enum(PaymentStatus, "payment_status"),
         default=PaymentStatus.UNPAID,
