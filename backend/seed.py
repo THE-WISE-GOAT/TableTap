@@ -322,7 +322,7 @@ async def seed() -> None:
             [
                 User(
                     restaurant_id=restaurant.id,
-                    full_name="Anish Shrestha",
+                    full_name="Anup Guragain",
                     email=ADMIN_EMAIL,
                     hashed_password=PASSWORD_HASH.hash(ADMIN_PASSWORD),
                     role=UserRole.ADMIN,
