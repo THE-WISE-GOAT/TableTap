@@ -49,11 +49,15 @@ services:
       # Inside the compose network the database host is `db`, never localhost.
       DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-tabletap}:${POSTGRES_PASSWORD:-tabletap_dev_password}@db:5432/${POSTGRES_DB:-tabletap}
       BACKEND_CORS_ORIGINS: ${BACKEND_CORS_ORIGINS:-http://localhost:15174,http://127.0.0.1:15174}
+      UPLOADS_ROOT: /app/uploads
     command: >
       sh -c "alembic upgrade head &&
              uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload"
     volumes:
       - ./backend:/app
+      # Menu photos survive `docker compose down` and keep the host path
+      # backend/uploads, which is also what a local (non-Docker) run writes.
+      - ./backend/uploads:/app/uploads
     ports:
       - "127.0.0.1:${BACKEND_PORT:-18001}:8000"
     depends_on:
