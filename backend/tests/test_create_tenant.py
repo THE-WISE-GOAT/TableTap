@@ -1,7 +1,7 @@
-"""Tenant bootstrap: the owner email is scoped to the restaurant.
+"""Tenant bootstrap: one login email belongs to exactly one restaurant.
 
-The same person may own several outlets with one login email; the slug remains
-the duplicate-tenant guard.
+The global email constraint is the identity guard; the slug remains the
+duplicate-tenant guard. A bootstrap also provisions an active SaaS term.
 """
 
 from __future__ import annotations
@@ -35,14 +35,15 @@ def _args(
         phone=None,
         vat="13",
         service_charge="0",
+        plan_code="1M",
     )
 
 
-async def test_the_same_email_can_own_two_restaurants() -> None:
+async def test_the_same_email_cannot_own_two_restaurants() -> None:
     email = f"owner-{uuid.uuid4().hex[:8]}@example.com"
 
     assert await create_tenant.create(_args(_slug(), email)) == 0
-    assert await create_tenant.create(_args(_slug(), email)) == 0
+    assert await create_tenant.create(_args(_slug(), email)) == 1
 
     async with SessionLocal() as session:
         owners = list(
@@ -50,9 +51,9 @@ async def test_the_same_email_can_own_two_restaurants() -> None:
                 select(User).where(func.lower(User.email) == email)
             )
         )
-    assert len(owners) == 2
-    assert len({owner.restaurant_id for owner in owners}) == 2
-    assert {owner.role.value for owner in owners} == {"ADMIN"}
+    assert len(owners) == 1
+    assert owners[0].role.value == "ADMIN"
+    assert owners[0].restaurant_id is not None
 
 
 async def test_a_duplicate_slug_is_still_refused() -> None:

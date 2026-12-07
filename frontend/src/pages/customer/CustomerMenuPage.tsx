@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
+import { ThemeToggle } from "../../components/ui/ThemeToggle";
 import type { MenuItem } from "../../lib/api";
 import { formatPaisa } from "../../lib/money";
 import { translate, type Lang, type StringKey } from "../../lib/i18n";
@@ -41,6 +42,7 @@ export function CustomerMenuPage({ mode }: CustomerMenuPageProps) {
     fromCache: menuFromCache,
     cachedAt: menuCachedAt,
     requestKey: menuRequestKey,
+    blocked,
     load,
   } = useMenuStore();
   const lang = usePreferences((state) => state.lang);
@@ -141,6 +143,10 @@ export function CustomerMenuPage({ mode }: CustomerMenuPageProps) {
 
   if (!canLoad) return <ScanPrompt slug={slug} />;
 
+  // The tenant was suspended, expired, or lapsed mid-order: this diner sees a
+  // calm explanation rather than a generic menu error.
+  if (blocked) return <SubscriptionPaused kind={blocked} />;
+
   const heading =
     mode === "takeaway"
       ? t("takeaway")
@@ -178,6 +184,7 @@ export function CustomerMenuPage({ mode }: CustomerMenuPageProps) {
             </div>
 
             <div className="flex shrink-0 items-center gap-1.5">
+              <ThemeToggle />
               <button
                 type="button"
                 onClick={toggleDataSaver}
@@ -390,6 +397,56 @@ export function CustomerMenuPage({ mode }: CustomerMenuPageProps) {
         sessionId={active?.id ?? null}
         lang={lang}
       />
+    </main>
+  );
+}
+
+function SubscriptionPaused({ kind }: { kind: "GRACE_PERIOD" | "EXPIRED" }) {
+  const grace = kind === "GRACE_PERIOD";
+  return (
+    <main className="mx-auto flex min-h-dvh max-w-lg flex-col justify-center px-5 py-16">
+      <div className="absolute right-4 top-4">
+        <ThemeToggle />
+      </div>
+      <div className="rounded-3xl border border-stone-200 bg-white p-7 text-center shadow-sm dark:border-stone-800 dark:bg-stone-900">
+        <span
+          className={`mx-auto flex h-14 w-14 items-center justify-center rounded-2xl ${
+            grace
+              ? "bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300"
+              : "bg-stone-100 text-stone-500 dark:bg-stone-800 dark:text-stone-400"
+          }`}
+          aria-hidden="true"
+        >
+          <svg viewBox="0 0 24 24" className="h-7 w-7" fill="none">
+            <circle cx="12" cy="12" r="8.5" stroke="currentColor" strokeWidth="1.6" />
+            <path
+              d="M12 7.5V12l3 1.8"
+              stroke="currentColor"
+              strokeWidth="1.6"
+              strokeLinecap="round"
+            />
+          </svg>
+        </span>
+
+        <p className="mt-4 text-[10px] font-semibold uppercase tracking-[0.2em] text-brand-700 dark:text-brand-300">
+          TableTap
+        </p>
+        <h1 className="mt-1 text-xl font-bold text-stone-900 dark:text-stone-100">
+          {grace ? "Online ordering is taking a short break" : "Service temporarily unavailable"}
+        </h1>
+        <p className="mt-3 text-sm leading-relaxed text-stone-600 dark:text-stone-300">
+          {grace
+            ? "This restaurant is renewing its TableTap subscription, so new orders are paused for a moment. If you are already seated, your table and open bill are safe — please ask the staff to settle it as usual."
+            : "This restaurant's ordering service is paused right now. Please speak to the staff if you are already seated — your open bill can still be settled at the counter."}
+        </p>
+        <p className="mt-3 text-xs leading-relaxed text-stone-500 dark:text-stone-400" lang="ne">
+          यो रेस्टुरेन्टको अनलाइन अर्डर केही समयका लागि रोकिएको छ। पहिले नै बस्नुभएको छ भने कृपया कर्मचारीलाई
+          भन्नुहोस् — तपाईंको बिल सुरक्षित छ।
+        </p>
+        <p className="mt-5 text-[11px] text-stone-400 dark:text-stone-500">
+          We are sorry for the inconvenience.
+        </p>
+      </div>
     </main>
   );
 }

@@ -18,13 +18,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api import (
     admin,
     admin_menu,
+    admin_subscription,
     auth,
     billing,
     orders,
     public_menu,
     staff_ops,
+    superadmin,
     tables,
 )
+from app.api.deps import require_active_tenant_mutation
 from app.core.config import settings
 from app.db import engine, get_session
 
@@ -70,11 +73,22 @@ app.add_middleware(
 app.include_router(auth.router)
 app.include_router(public_menu.router)
 app.include_router(orders.router)
-app.include_router(tables.router)
 app.include_router(billing.router)
-app.include_router(staff_ops.router)
-app.include_router(admin_menu.router)
-app.include_router(admin.router)
+app.include_router(superadmin.router)
+app.include_router(admin_subscription.router)
+
+# Write guard: menu edits, table changes, QR generation and staff management
+# are refused once the paid term ends (grace included). GETs stay open above
+# this layer so analytics, VAT exports and the subscription screen keep
+# working for an expired tenant.
+app.include_router(tables.router, dependencies=[Depends(require_active_tenant_mutation)])
+app.include_router(
+    staff_ops.router, dependencies=[Depends(require_active_tenant_mutation)]
+)
+app.include_router(
+    admin_menu.router, dependencies=[Depends(require_active_tenant_mutation)]
+)
+app.include_router(admin.router, dependencies=[Depends(require_active_tenant_mutation)])
 
 # Dish photos are re-encoded to WebP on upload and served from disk. The
 # directory is created eagerly so the first upload never races the mount.
@@ -82,6 +96,32 @@ mimetypes.add_type("image/webp", ".webp")
 media_root = Path(settings.media_root)
 media_root.mkdir(parents=True, exist_ok=True)
 app.mount("/media", StaticFiles(directory=media_root), name="media")
+
+
+class ImmutableStaticFiles(StaticFiles):
+    """Static files whose names are stable but whose content is versioned by URL.
+
+    A replacement photo is written under the same filename, so the API appends
+    ``?v=<updated_at>`` to its URLs. That makes a one-month ``immutable`` cache
+    safe: a changed image has a new URL, and an old URL never changes again.
+    """
+
+    async def get_response(self, path: str, scope):
+        response = await super().get_response(path, scope)
+        if response.status_code == 200:
+            response.headers["Cache-Control"] = (
+                "public, max-age=2592000, immutable"
+            )
+        return response
+
+
+uploads_root = Path(settings.uploads_root)
+uploads_root.mkdir(parents=True, exist_ok=True)
+app.mount(
+    "/uploads",
+    ImmutableStaticFiles(directory=uploads_root),
+    name="uploads",
+)
 
 
 @app.get("/health", tags=["ops"])

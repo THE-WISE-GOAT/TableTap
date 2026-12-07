@@ -8,8 +8,176 @@
   }
 
   body {
-    @apply bg-stone-50 text-stone-900 antialiased;
+    @apply bg-stone-50 text-stone-900 antialiased dark:bg-stone-950 dark:text-stone-100;
   }
+}
+
+/*
+ * Dark compatibility layer.
+ *
+ * The staff, customer and admin screens were written before dark mode and use
+ * Tailwind's stone utilities directly rather than semantic tokens. These
+ * unlayered rules win over the layered utilities, so every existing screen
+ * flips with the theme without a risky rewrite of hundreds of class names.
+ * New surfaces still use explicit `dark:` variants.
+ */
+html.dark .bg-white {
+  background-color: #1c1917;
+}
+
+html.dark .bg-white\/95 {
+  background-color: rgba(28, 25, 23, 0.95);
+}
+
+html.dark .bg-white\/60 {
+  background-color: rgba(28, 25, 23, 0.6);
+}
+
+html.dark .bg-stone-50 {
+  background-color: #0c0a09;
+}
+
+html.dark .bg-stone-100 {
+  background-color: #1c1917;
+}
+
+html.dark .bg-stone-200 {
+  background-color: #292524;
+}
+
+html.dark .bg-stone-200\/70 {
+  background-color: rgba(41, 37, 36, 0.7);
+}
+
+html.dark .bg-stone-300 {
+  background-color: #44403c;
+}
+
+html.dark .bg-stone-900 {
+  background-color: #e7e5e4;
+}
+
+html.dark .hover\:bg-stone-50:hover {
+  background-color: #292524;
+}
+
+html.dark .hover\:bg-stone-100:hover {
+  background-color: #292524;
+}
+
+html.dark .text-stone-900 {
+  color: #fafaf9;
+}
+
+html.dark .text-stone-800 {
+  color: #e7e5e4;
+}
+
+html.dark .text-stone-700 {
+  color: #d6d3d1;
+}
+
+html.dark .text-stone-600 {
+  color: #a8a29e;
+}
+
+html.dark .text-stone-500 {
+  color: #a8a29e;
+}
+
+html.dark .text-stone-400 {
+  color: #78716c;
+}
+
+html.dark .text-brand-800 {
+  color: #fdba74;
+}
+
+html.dark .text-brand-700 {
+  color: #fdba74;
+}
+
+html.dark .text-brand-600 {
+  color: #fb923c;
+}
+
+html.dark .bg-brand-50 {
+  background-color: rgba(124, 45, 18, 0.35);
+}
+
+html.dark .border-brand-200 {
+  border-color: #9a3412;
+}
+
+html.dark .border-stone-200,
+html.dark .border-stone-300 {
+  border-color: #292524;
+}
+
+html.dark .divide-stone-100 > :not([hidden]) ~ :not([hidden]),
+html.dark .divide-stone-200 > :not([hidden]) ~ :not([hidden]) {
+  border-color: #292524;
+}
+
+html.dark .border-stone-100 {
+  border-color: #292524;
+}
+
+html.dark .placeholder\:text-stone-400::placeholder {
+  color: #78716c;
+}
+
+html.dark .bg-emerald-50 {
+  background-color: rgba(6, 78, 59, 0.35);
+}
+
+html.dark .text-emerald-800,
+html.dark .text-emerald-700 {
+  color: #6ee7b7;
+}
+
+html.dark .border-emerald-200 {
+  border-color: #065f46;
+}
+
+html.dark .bg-amber-50 {
+  background-color: rgba(69, 26, 3, 0.4);
+}
+
+html.dark .text-amber-900,
+html.dark .text-amber-800,
+html.dark .text-amber-700 {
+  color: #fcd34d;
+}
+
+html.dark .border-amber-200 {
+  border-color: #78350f;
+}
+
+html.dark .bg-red-50 {
+  background-color: rgba(69, 10, 10, 0.4);
+}
+
+html.dark .text-red-800,
+html.dark .text-red-700,
+html.dark .text-red-600 {
+  color: #fca5a5;
+}
+
+html.dark .border-red-200 {
+  border-color: #7f1d1d;
+}
+
+html.dark .bg-sky-50 {
+  background-color: rgba(8, 47, 73, 0.4);
+}
+
+html.dark .text-sky-800 {
+  color: #7dd3fc;
+}
+
+html.dark .border-sky-200 {
+  border-color: #075985;
 }
 
 /* Printing a table QR card hides the app and prints only the card. */

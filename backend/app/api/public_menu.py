@@ -20,7 +20,11 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.api.deps import get_active_restaurant
+from app.api.deps import (
+    assert_customer_menu_visible,
+    get_active_restaurant,
+    load_subscription_state,
+)
 from app.db import get_session
 from app.models import MenuCategory, MenuItem, RestaurantTable
 from app.schemas import (
@@ -68,6 +72,11 @@ async def get_context(
     session: AsyncSession = Depends(get_session),
 ) -> Response:
     restaurant = await get_active_restaurant(session, slug)
+    # A cut-off tenant takes no scans at all. Grace still shows the menu so an
+    # open table can reach its bill; only ordering is blocked there.
+    assert_customer_menu_visible(
+        await load_subscription_state(session, restaurant.id)
+    )
 
     table_row: RestaurantTable | None = None
     if mode == "dine_in":

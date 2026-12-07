@@ -27,10 +27,13 @@ from sqlalchemy.orm import selectinload
 
 from app.api.deps import (
     AuthContext,
+    assert_customer_can_order,
     assert_same_tenant,
     get_active_restaurant,
+    load_subscription_state,
     require_staff,
     require_staff_sse,
+    require_unexpired_tenant_mutation,
 )
 from app.core.money import quantize_npr
 from app.core.pricing import PricingError, price_line
@@ -263,6 +266,12 @@ async def create_order(
             response.status_code = status.HTTP_200_OK
             return _existing_order_out(existing)
 
+    # No new tickets once the term ends — grace included. Replays above are
+    # exempt because they are not new business.
+    assert_customer_can_order(
+        await load_subscription_state(session, restaurant_id)
+    )
+
     table: RestaurantTable | None = None
     if payload.mode == "dine_in":
         token = (payload.table_token or "").strip()
@@ -410,6 +419,7 @@ async def create_order(
 async def update_order_status(
     order_id: uuid.UUID,
     payload: StatusUpdateIn,
+    _plan_gate: None = Depends(require_unexpired_tenant_mutation),
     ctx: AuthContext = Depends(require_staff),
     session: AsyncSession = Depends(get_session),
 ) -> OrderOut:

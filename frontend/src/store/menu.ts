@@ -1,5 +1,10 @@
 import { create } from "zustand";
-import { fetchMenuContext, NetworkError, type MenuContext } from "../lib/api";
+import {
+  fetchMenuContext,
+  NetworkError,
+  subscriptionBlock,
+  type MenuContext,
+} from "../lib/api";
 import { idbGet, idbPut } from "../lib/idb";
 
 type LoadOptions = {
@@ -15,6 +20,9 @@ type MenuState = {
   error: string | null;
   fromCache: boolean;
   cachedAt: number | null;
+  /** Set when the restaurant is suspended mid-visit (cutoff screen). */
+  blocked: "GRACE_PERIOD" | "EXPIRED" | null;
+  setBlocked: (blocked: "GRACE_PERIOD" | "EXPIRED") => void;
   /** Cache key of the menu in `menu` (null before the first load). */
   requestKey: string | null;
   /** Monotonic id of the latest load; older responses are discarded. */
@@ -36,6 +44,8 @@ export const useMenuStore = create<MenuState>((set, get) => ({
   error: null,
   fromCache: false,
   cachedAt: null,
+  blocked: null,
+  setBlocked: (blocked) => set({ blocked }),
   requestKey: null,
   requestSeq: 0,
 
@@ -53,6 +63,7 @@ export const useMenuStore = create<MenuState>((set, get) => ({
       requestKey: key,
       status: "loading",
       error: null,
+      blocked: null,
       menu: sameContext ? get().menu : null,
       fromCache: sameContext ? get().fromCache : false,
       cachedAt: sameContext ? get().cachedAt : null,
@@ -91,6 +102,11 @@ export const useMenuStore = create<MenuState>((set, get) => ({
           error:
             "You are offline and this menu has not been saved on this phone yet.",
         });
+        return;
+      }
+      const block = subscriptionBlock(error);
+      if (block) {
+        set({ blocked: block, status: "error", error: null });
         return;
       }
       set({

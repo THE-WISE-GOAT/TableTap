@@ -1,9 +1,12 @@
 import { useEffect, useState } from "react";
 import { Link, Navigate, useParams } from "react-router-dom";
+import { ThemeToggle } from "../../components/ui/ThemeToggle";
 import { AnalyticsView } from "../admin/AnalyticsView";
 import { MenuBuilderView } from "../admin/MenuBuilderView";
 import { ModifierBuilderView } from "../admin/ModifierBuilderView";
 import { SettingsView } from "../admin/SettingsView";
+import { SubscriptionBanner } from "../admin/SubscriptionBanner";
+import { SubscriptionView } from "../admin/SubscriptionView";
 import { TeamView } from "../admin/TeamView";
 import { useStaffAuth } from "./auth";
 import { BillsView } from "./BillsView";
@@ -22,7 +25,8 @@ type View =
   | "modifiers"
   | "team"
   | "settings"
-  | "analytics";
+  | "analytics"
+  | "subscription";
 
 type NavItem = { id: View; label: string; adminOnly?: boolean };
 
@@ -36,6 +40,7 @@ const NAV: NavItem[] = [
   { id: "team", label: "Team", adminOnly: true },
   { id: "settings", label: "Settings", adminOnly: true },
   { id: "analytics", label: "Analytics", adminOnly: true },
+  { id: "subscription", label: "Subscription & Billing", adminOnly: true },
 ];
 
 export function StaffWorkspace({ mode }: { mode: "staff" | "admin" }) {
@@ -142,6 +147,7 @@ export function StaffWorkspace({ mode }: { mode: "staff" | "admin" }) {
                   Staff view
                 </Link>
               ) : null}
+              <ThemeToggle />
               <button
                 type="button"
                 onClick={() => signOut()}
@@ -179,6 +185,12 @@ export function StaffWorkspace({ mode }: { mode: "staff" | "admin" }) {
       </header>
 
       <main className="mx-auto max-w-7xl px-4 py-5">
+        {mode === "admin" ? (
+          <SubscriptionBanner
+            token={session.token}
+            onOpenSubscription={() => setView("subscription")}
+          />
+        ) : null}
         {activeView === "kds" ? (
           <KdsView token={session.token} slug={session.restaurant.slug} />
         ) : null}
@@ -209,6 +221,9 @@ export function StaffWorkspace({ mode }: { mode: "staff" | "admin" }) {
         ) : null}
         {activeView === "analytics" ? (
           <AnalyticsView token={session.token} slug={session.restaurant.slug} />
+        ) : null}
+        {activeView === "subscription" ? (
+          <SubscriptionView token={session.token} slug={session.restaurant.slug} />
         ) : null}
       </main>
     </div>

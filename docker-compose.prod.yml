@@ -45,13 +45,16 @@ services:
       ENV: production
       DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-tabletap}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db:5432/${POSTGRES_DB:-tabletap}
       MEDIA_ROOT: /app/media
+      UPLOADS_ROOT: /app/uploads
     command: >
       sh -c "alembic upgrade head &&
              uvicorn app.main:app --host 0.0.0.0 --port 8000
              --workers 1 --proxy-headers --forwarded-allow-ips='*'"
     volumes:
-      # Uploaded dish photos. Back this up separately from PostgreSQL.
+      # Legacy uploads and the responsive 320/640/960 WebP menu photos.
+      # Back both up separately from PostgreSQL.
       - media:/app/media
+      - uploads:/app/uploads
     ports:
       # Deliberately separate from the dev stack's BACKEND_PORT (18001): the
       # Nginx vhost in README.md proxies to 127.0.0.1:8000, and the shared
@@ -76,3 +79,4 @@ services:
 volumes:
   pgdata:
   media:
+  uploads:

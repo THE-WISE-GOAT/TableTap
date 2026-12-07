@@ -4,7 +4,9 @@ import { BrowserRouter } from "react-router-dom";
 import { registerSW } from "virtual:pwa-register";
 import App from "./App";
 import "./index.css";
+import { initTheme } from "./store/theme";
 
+initTheme();
 registerSW({ immediate: true });
 
 ReactDOM.createRoot(document.getElementById("root")!).render(

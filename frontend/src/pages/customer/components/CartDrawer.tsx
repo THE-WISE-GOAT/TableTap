@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import {
   NetworkError,
   submitOrder,
+  subscriptionBlock,
   type OrderPayload,
 } from "../../../lib/api";
 import { formatPaisa } from "../../../lib/money";
@@ -9,6 +10,7 @@ import { translate, type Lang } from "../../../lib/i18n";
 import { cartTotalPaisa, useCartStore } from "../../../store/cart";
 import { useSessionStore } from "../../../store/session";
 import { useOutboxStore } from "../../../store/outbox";
+import { useMenuStore } from "../../../store/menu";
 import { useOnlineStatus } from "../useOnlineStatus";
 import { Sheet } from "./Sheet";
 
@@ -60,6 +62,7 @@ export function CartDrawer({
   const clear = useCartStore((state) => state.clear);
   const setActive = useSessionStore((state) => state.setActive);
   const enqueue = useOutboxStore((state) => state.enqueue);
+  const setBlocked = useMenuStore((state) => state.setBlocked);
 
   const online = useOnlineStatus();
   const [customerName, setCustomerName] = useState("");
@@ -139,6 +142,14 @@ export function CartDrawer({
         clear();
         onSent(null);
       } else {
+        // The restaurant's subscription lapsed mid-visit: show the polite
+        // paused screen instead of a generic send failure.
+        const block = subscriptionBlock(sendError);
+        if (block) {
+          setBlocked(block);
+          onClose();
+          return;
+        }
         setError(
           sendError instanceof Error
             ? sendError.message

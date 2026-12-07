@@ -7,10 +7,8 @@ so editing "Extra Cheese" updates it everywhere at once.
 
 from __future__ import annotations
 
-import secrets
 import uuid
 from decimal import Decimal
-from io import BytesIO
 from pathlib import Path
 
 from fastapi import (
@@ -22,7 +20,6 @@ from fastapi import (
     UploadFile,
     status,
 )
-from PIL import Image, UnidentifiedImageError
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -45,17 +42,16 @@ from app.models import (
     Restaurant,
     SelectionType,
 )
+from app.schemas import ItemImageUrlsOut
+from app.services.images import (
+    ALLOWED_IMAGE_TYPES,
+    MAX_UPLOAD_BYTES,
+    ImageError,
+    delete_item_images,
+    process_and_store_image,
+)
 
 router = APIRouter(tags=["admin-menu"])
-
-MAX_UPLOAD_BYTES = 8 * 1024 * 1024
-ALLOWED_IMAGE_TYPES = {
-    "image/jpeg",
-    "image/png",
-    "image/webp",
-    "image/gif",
-    "image/avif",
-}
 
 
 # ---------------------------------------------------------------------------
@@ -90,6 +86,7 @@ class AdminItemOut(BaseModel):
     description_ne: str | None
     base_price_npr: Decimal
     image_url: str | None
+    image_urls: ItemImageUrlsOut | None = None
     is_available: bool
     dietary_tags: list[str]
     allergen_warnings: list[str]
@@ -241,6 +238,7 @@ def _item_out(item: MenuItem) -> AdminItemOut:
         description_ne=item.description_ne,
         base_price_npr=item.base_price_npr,
         image_url=item.image_url,
+        image_urls=item.image_urls,
         is_available=item.is_available,
         dietary_tags=list(item.dietary_tags or []),
         allergen_warnings=list(item.allergen_warnings or []),
@@ -362,22 +360,47 @@ async def _resolve_groups(
     return list(groups)
 
 
-def _compress_webp(data: bytes) -> bytes:
-    """Re-encode any uploaded image as WebP, longest side 1200px."""
+async def _read_image_upload(file: UploadFile) -> bytes:
+    if file.content_type not in ALLOWED_IMAGE_TYPES:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Upload a JPEG, PNG or WebP image",
+        )
+    data = await file.read(MAX_UPLOAD_BYTES + 1)
+    if len(data) > MAX_UPLOAD_BYTES:
+        raise HTTPException(
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            detail="Images must be 5 MB or smaller",
+        )
+    return data
+
+
+async def _attach_item_image(
+    session: AsyncSession,
+    restaurant: Restaurant,
+    item: MenuItem,
+    file: UploadFile,
+) -> AdminItemOut:
+    """Render variants and point the item at the new files."""
+    data = await _read_image_upload(file)
     try:
-        with Image.open(BytesIO(data)) as image:
-            image.load()
-            if image.mode not in ("RGB", "RGBA"):
-                has_alpha = "A" in image.getbands() or (
-                    image.mode == "P" and "transparency" in image.info
-                )
-                image = image.convert("RGBA" if has_alpha else "RGB")
-            image.thumbnail((1200, 1200), Image.LANCZOS)
-            buffer = BytesIO()
-            image.save(buffer, format="WEBP", quality=82, method=6)
-            return buffer.getvalue()
-    except (UnidentifiedImageError, OSError) as exc:
-        raise ValueError("The file is not a readable image") from exc
+        stored = await run_in_threadpool(
+            process_and_store_image,
+            data=data,
+            content_type=file.content_type,
+            restaurant_id=restaurant.id,
+            item_id=item.id,
+        )
+    except ImageError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)
+        ) from exc
+
+    _delete_media(item.image_url)
+    item.image_url = stored.primary_url
+    item.image_blur_data_url = stored.blur_data_url
+    await session.commit()
+    return _item_out(await _load_item(session, restaurant, item.id))
 
 
 def _delete_media(image_url: str | None) -> None:
@@ -634,6 +657,7 @@ async def delete_item(
         raise HTTPException(status_code=404, detail="Restaurant not found")
     item = await _load_item(session, restaurant, item_id)
 
+    await run_in_threadpool(delete_item_images, restaurant.id, item.id)
     _delete_media(item.image_url)
     await session.delete(item)
     await session.commit()
@@ -641,11 +665,29 @@ async def delete_item(
 
 
 @router.post(
-    "/api/admin/r/{slug}/items/{item_id}/image",
+    "/api/admin/menu/items/{item_id}/image",
     response_model=AdminItemOut,
-    summary="Upload a dish photo; it is re-encoded as WebP server-side",
+    summary="Upload a dish photo; three responsive WebP variants are generated",
 )
 async def upload_item_image(
+    item_id: uuid.UUID,
+    file: UploadFile = File(...),
+    ctx: AuthContext = Depends(require_admin),
+    session: AsyncSession = Depends(get_session),
+) -> AdminItemOut:
+    restaurant = await session.get(Restaurant, ctx.restaurant_id)
+    if restaurant is None:
+        raise HTTPException(status_code=404, detail="Restaurant not found")
+    item = await _load_item(session, restaurant, item_id)
+    return await _attach_item_image(session, restaurant, item, file)
+
+
+@router.post(
+    "/api/admin/r/{slug}/items/{item_id}/image",
+    response_model=AdminItemOut,
+    summary="Legacy slug-scoped dish photo upload",
+)
+async def upload_item_image_for_restaurant(
     slug: str,
     item_id: uuid.UUID,
     file: UploadFile = File(...),
@@ -655,36 +697,29 @@ async def upload_item_image(
     restaurant = await get_active_restaurant(session, slug)
     assert_same_tenant(ctx, restaurant)
     item = await _load_item(session, restaurant, item_id)
+    return await _attach_item_image(session, restaurant, item, file)
 
-    if file.content_type not in ALLOWED_IMAGE_TYPES:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Upload a JPEG, PNG, WebP, GIF or AVIF image",
-        )
 
-    data = await file.read(MAX_UPLOAD_BYTES + 1)
-    if len(data) > MAX_UPLOAD_BYTES:
-        raise HTTPException(
-            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
-            detail="Images must be 8 MB or smaller",
-        )
+@router.delete(
+    "/api/admin/menu/items/{item_id}/image",
+    response_model=AdminItemOut,
+    summary="Remove a dish photo and its generated variants",
+)
+async def remove_item_image(
+    item_id: uuid.UUID,
+    ctx: AuthContext = Depends(require_admin),
+    session: AsyncSession = Depends(get_session),
+) -> AdminItemOut:
+    restaurant = await session.get(Restaurant, ctx.restaurant_id)
+    if restaurant is None:
+        raise HTTPException(status_code=404, detail="Restaurant not found")
+    item = await _load_item(session, restaurant, item_id)
 
-    try:
-        compressed = await run_in_threadpool(_compress_webp, data)
-    except ValueError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)
-        ) from exc
-
-    directory = Path(settings.media_root) / restaurant.slug
-    directory.mkdir(parents=True, exist_ok=True)
-    filename = f"{item.id.hex[:12]}-{secrets.token_hex(4)}.webp"
-    (directory / filename).write_bytes(compressed)
-
+    await run_in_threadpool(delete_item_images, restaurant.id, item.id)
     _delete_media(item.image_url)
-    item.image_url = f"/media/{restaurant.slug}/{filename}"
+    item.image_url = None
+    item.image_blur_data_url = None
     await session.commit()
-
     return _item_out(await _load_item(session, restaurant, item.id))
 
 

@@ -16,6 +16,7 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
+from app.core.subscriptions import ensure_plans, new_period, sync_status
 from app.db import SessionLocal
 from app.models import (
     MenuCategory,
@@ -24,6 +25,7 @@ from app.models import (
     OrderType,
     Restaurant,
     RestaurantTable,
+    SaasSubscription,
     SessionStatus,
     TableSession,
 )
@@ -38,6 +40,20 @@ async def dine_in_table() -> SimpleNamespace:
         )
         session.add(restaurant)
         await session.flush()
+
+        plans = await ensure_plans(session)
+        plan = plans["1M"]
+        starts, ends, grace = new_period(duration_days=plan.duration_days)
+        subscription = SaasSubscription(
+            restaurant=restaurant,
+            plan=plan,
+            starts_at=starts,
+            ends_at=ends,
+            grace_ends_at=grace,
+            manual_cutoff=False,
+        )
+        sync_status(subscription)
+        session.add(subscription)
 
         table = RestaurantTable(restaurant_id=restaurant.id, table_number="01")
         session.add(table)

@@ -57,13 +57,34 @@ def create_access_token(
     return jwt.encode(payload, settings.secret_key, algorithm=ALGORITHM), expires_in
 
 
+def create_superadmin_token(
+    *, admin_id: uuid.UUID, email: str
+) -> tuple[str, int]:
+    """A platform-operator token: ``scope=superadmin`` and no tenant claims.
+
+    It carries no ``restaurant_id``/``role``, so the tenant guards cannot
+    mistake it for staff, and ``require_superadmin`` refuses any staff token.
+    """
+    expires_in = settings.access_token_expire_minutes * 60
+    now = datetime.now(UTC)
+    payload: dict[str, Any] = {
+        "sub": str(admin_id),
+        "email": email,
+        "scope": "superadmin",
+        "iat": int(now.timestamp()),
+        "exp": int((now + timedelta(seconds=expires_in)).timestamp()),
+    }
+    return jwt.encode(payload, settings.secret_key, algorithm=ALGORITHM), expires_in
+
+
 def decode_access_token(token: str) -> dict[str, Any]:
+    """Decode any TableTap token; each guard validates its own scope/claims."""
     try:
         return jwt.decode(
             token,
             settings.secret_key,
             algorithms=[ALGORITHM],
-            options={"require": ["exp", "sub", "restaurant_id", "role", "scope"]},
+            options={"require": ["exp", "sub", "scope"]},
         )
     except jwt.InvalidTokenError as exc:
         raise TokenError("Invalid or expired token") from exc
