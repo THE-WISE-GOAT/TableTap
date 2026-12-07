@@ -302,15 +302,15 @@ async def create_staff(
     assert_same_tenant(ctx, restaurant)
 
     email = payload.email.strip().lower()
-    existing = await session.scalar(
-        select(User.id).where(
-            User.restaurant_id == restaurant.id, User.email == email
-        )
-    )
+    # Global, not per tenant: one email is one login and one restaurant.
+    existing = await session.scalar(select(User.id).where(User.email == email))
     if existing is not None:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail="Someone already uses that email at this restaurant",
+            detail=(
+                "That email is already in use. One email can belong to only "
+                "one restaurant."
+            ),
         )
 
     user = User(
