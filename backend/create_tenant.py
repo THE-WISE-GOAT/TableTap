@@ -16,9 +16,9 @@ The command is intentionally not idempotent for a *new* slug: if the slug
 already exists it exits non-zero without changing anything, so a retry cannot
 silently reset a password.
 
-The owner email is scoped to the tenant: the same person may own several
-restaurants with one login email. ``/api/auth/login`` asks for
-``restaurant_slug`` when that email exists at more than one outlet.
+The owner email is global: one login belongs to exactly one restaurant, so a
+second bootstrap with the same address is refused rather than creating an
+ambiguous identity.
 """
 
 from __future__ import annotations
@@ -29,13 +29,14 @@ import re
 import sys
 from decimal import Decimal, InvalidOperation
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from app.core.config import settings
 from app.core.money import quantize_npr
 from app.core.security import hash_password
+from app.core.subscriptions import ensure_plans, new_period, sync_status
 from app.db import SessionLocal, engine
-from app.models import Restaurant, User, UserRole
+from app.models import Restaurant, SaasSubscription, User, UserRole
 
 SLUG_PATTERN = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 MIN_PASSWORD_LENGTH = 10
@@ -68,6 +69,12 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--service-charge", default="0", help="service charge percent (default 0)"
     )
+    parser.add_argument(
+        "--plan-code",
+        default="1M",
+        choices=["1M", "3M", "6M", "1Y"],
+        help="initial SaaS plan (default 1M)",
+    )
     return parser.parse_args()
 
 
@@ -93,9 +100,16 @@ async def create(args: argparse.Namespace) -> int:
         if await session.scalar(select(Restaurant.id).where(Restaurant.slug == slug)):
             print(f"Restaurant slug '{slug}' already exists; nothing changed.", file=sys.stderr)
             return 1
-        # The email is unique per restaurant, not globally: one owner may
-        # bootstrap several distinct restaurants (the slug check above is the
-        # duplicate-tenant guard).
+        # Email is globally unique: a second restaurant may not reuse the same
+        # login. The slug check above remains the duplicate-tenant guard.
+        if await session.scalar(
+            select(User.id).where(func.lower(User.email) == email)
+        ):
+            print(
+                f"Email '{email}' already belongs to a restaurant; nothing changed.",
+                file=sys.stderr,
+            )
+            return 1
 
         restaurant = Restaurant(
             name=name,
@@ -118,11 +132,30 @@ async def create(args: argparse.Namespace) -> int:
             is_active=True,
         )
         session.add(owner)
+
+        plans = await ensure_plans(session)
+        plan_code = getattr(args, "plan_code", "1M")
+        plan = plans[plan_code]
+        starts, ends, grace = new_period(duration_days=plan.duration_days)
+        subscription = SaasSubscription(
+            restaurant=restaurant,
+            plan=plan,
+            starts_at=starts,
+            ends_at=ends,
+            grace_ends_at=grace,
+            manual_cutoff=False,
+        )
+        sync_status(subscription)
+        session.add(subscription)
         await session.commit()
 
         base = settings.public_base_url.rstrip("/")
         print(f"Created '{restaurant.name}' ({restaurant.slug})")
         print(f"Owner: {owner.email}  role=ADMIN  id={owner.id}")
+        print(
+            f"Plan:  {plan.code} ({plan.name}, NPR {plan.price_npr}) "
+            f"until {subscription.ends_at:%Y-%m-%d}"
+        )
         print(f"Staff:  {base}/staff/{restaurant.slug}")
         print(f"Admin:  {base}/admin/{restaurant.slug}")
     return 0
