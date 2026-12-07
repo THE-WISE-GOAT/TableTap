@@ -406,10 +406,12 @@ log. Owners can do everything a manager can, and only owners can change gateway
 credentials or delete a tenant's data.
 
 **Platform superadmin (not a tenant role).**
-TableTap staff operating the SaaS: create/suspend tenants, view aggregate health,
-assist with onboarding. This lives in a separate internal console with its own
-auth, is never exposed on a tenant URL, and every action is audit-logged. It is
-out of scope for this repository.
+TableTap staff operating the SaaS: create/suspend tenants, assign or extend
+subscriptions, review renewal payments, and open the sandbox tenant as an admin.
+It is a separate `platform_admins` table with its own `/api/superadmin` login and
+`scope="superadmin"` tokens; tenant ADMIN/STAFF tokens are rejected there, and a
+superadmin token is rejected by every tenant route. `seed.py` provisions the
+development operator from `SUPERADMIN_EMAIL` / `SUPERADMIN_PASSWORD` / `SUPERADMIN_NAME`.
 
 ### 4.2 Permission matrix
 
@@ -1604,10 +1606,12 @@ docker compose -f docker-compose.prod.yml exec backend python create_tenant.py \
 ```
 
 It prints the staff and admin URLs (never the password), and exits non-zero
-without touching anything if the slug already exists, so a retried deploy
-cannot silently reset an owner's password. The owner email is scoped to the
-tenant, so the same person can bootstrap several restaurants with one login
-email (sign-in then asks for the restaurant slug). Add cooks and cashiers from
+without touching anything if the slug or the owner email already exists, so a
+retried deploy cannot silently reset an owner's password. The owner email is
+global: one login belongs to exactly one restaurant, and sign-in needs no tenant
+selector. The bootstrap also provisions an initial `1M` SaaS term (override with
+`--plan-code 3M`, `6M` or `1Y`), so the tenant can take orders immediately;
+extend or suspend it from the Superadmin API. Add cooks and cashiers from
 **Admin → Team** once the owner can sign in.
 
 ### 14.4 Build and publish the frontend
