@@ -35,6 +35,15 @@ class ModifierGroupOut(BaseModel):
     options: list[ModifierOptionOut]
 
 
+class ItemImageUrlsOut(BaseModel):
+    """Responsive variants; ``image_url`` on the item remains the 960px file."""
+
+    thumb: str
+    medium: str
+    large: str
+    blur_data_url: str | None = None
+
+
 class MenuItemOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -45,6 +54,7 @@ class MenuItemOut(BaseModel):
     description_ne: str | None = None
     base_price_npr: Decimal = Field(description="Price in NPR, two decimals")
     image_url: str | None = None
+    image_urls: ItemImageUrlsOut | None = None
     is_available: bool
     dietary_tags: list[str]
     allergen_warnings: list[str]
