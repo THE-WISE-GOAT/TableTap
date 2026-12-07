@@ -1,9 +1,11 @@
 """Staff authentication.
 
-One login endpoint: email + password, optionally qualified by restaurant slug
-because the same email may work at two outlets. The token carries ``sub``,
-``restaurant_id``, ``role`` and ``scope=staff``; guards re-validate all of them
-against the database on every request.
+One login endpoint: email + password. A staff email is globally unique and
+belongs to exactly one restaurant (``uq_users_email``), so sign-in needs no
+tenant selector. ``restaurant_slug`` is still accepted from older clients but
+only narrows the lookup; a mismatch fails like any other bad credential. The
+token carries ``sub``, ``restaurant_id``, ``role`` and ``scope=staff``; guards
+re-validate all of them against the database on every request.
 """
 
 from __future__ import annotations
@@ -39,7 +41,7 @@ class LoginIn(BaseModel):
     restaurant_slug: str | None = Field(
         default=None,
         max_length=80,
-        description="Needed only when the same email exists at several restaurants",
+        description="Optional compatibility field; an email belongs to one restaurant",
     )
 
 
@@ -83,19 +85,13 @@ async def login(
             Restaurant.slug == payload.restaurant_slug.lower().strip()
         )
 
-    users = (await session.scalars(statement)).all()
-    if not users:
+    user = await session.scalar(statement)
+    if user is None:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid email or password",
         )
-    if len(users) > 1:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="This email is used by several restaurants; include restaurant_slug",
-        )
 
-    user = users[0]
     if not verify_password(payload.password, user.hashed_password):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
