@@ -102,6 +102,26 @@ class PaymentStatus(str, enum.Enum):
     FAILED = "FAILED"
 
 
+class SubscriptionStatus(str, enum.Enum):
+    ACTIVE = "ACTIVE"
+    GRACE_PERIOD = "GRACE_PERIOD"
+    SUSPENDED = "SUSPENDED"
+    EXPIRED = "EXPIRED"
+
+
+class SaasPaymentMethod(str, enum.Enum):
+    BANK_TRANSFER = "BANK_TRANSFER"
+    ESEWA_QR = "ESEWA_QR"
+    KHALTI_QR = "KHALTI_QR"
+    CASH = "CASH"
+
+
+class SaasPaymentStatus(str, enum.Enum):
+    PENDING = "PENDING"
+    APPROVED = "APPROVED"
+    REJECTED = "REJECTED"
+
+
 def _enum(enum_cls: type[enum.Enum], name: str) -> SAEnum:
     """Store the enum's value (uppercase label), not its Python name."""
     return SAEnum(
@@ -179,6 +199,9 @@ class Restaurant(TimestampMixin, Base):
     categories: Mapped[list["MenuCategory"]] = relationship(
         back_populates="restaurant", cascade="all, delete-orphan"
     )
+    subscription: Mapped["SaasSubscription | None"] = relationship(
+        back_populates="restaurant", cascade="all, delete-orphan", uselist=False
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -188,8 +211,12 @@ class User(TimestampMixin, Base):
     """Staff login. Customers are anonymous and never have a row here."""
 
     __tablename__ = "users"
+    # One login email identifies exactly one restaurant. Sign-in needs no
+    # tenant selector, and an owner cannot silently share an identity across
+    # two tenants (which would make "which restaurant is this token for?"
+    # ambiguous).
     __table_args__ = (
-        UniqueConstraint("restaurant_id", "email", name="uq_users_restaurant_email"),
+        UniqueConstraint("email", name="uq_users_email"),
         Index("ix_users_restaurant_role", "restaurant_id", "role"),
         Index("ix_users_restaurant_active", "restaurant_id", "is_active"),
     )
@@ -302,6 +329,8 @@ class MenuItem(TimestampMixin, Base):
     description_ne: Mapped[str | None] = mapped_column(Text)
     base_price_npr: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
     image_url: Mapped[str | None] = mapped_column(String(500))
+    # Inline 24px WebP data URL shown behind the real photo while it loads.
+    image_blur_data_url: Mapped[str | None] = mapped_column(Text)
     is_available: Mapped[bool] = mapped_column(
         Boolean, default=True, server_default=text("true"), nullable=False
     )
@@ -329,6 +358,20 @@ class MenuItem(TimestampMixin, Base):
         back_populates="menu_items",
         lazy="selectin",
     )
+
+    @property
+    def image_urls(self) -> dict[str, str | None] | None:
+        """Responsive variants for the API (``image_url`` stays for old clients)."""
+        from app.services.images import image_urls_for
+
+        version = (
+            int(self.updated_at.timestamp() * 1_000_000)
+            if self.updated_at is not None
+            else None
+        )
+        return image_urls_for(
+            self.image_url, self.image_blur_data_url, version=version
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -695,3 +738,160 @@ class Payment(Base):
     verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     bill: Mapped[Bill] = relationship(back_populates="payments")
+
+
+# ---------------------------------------------------------------------------
+# Platform operator (TableTap staff, not a restaurant's staff)
+# ---------------------------------------------------------------------------
+class PlatformAdmin(Base):
+    """A TableTap operator who manages tenants and subscription revenue.
+
+    Deliberately a separate table from ``users``: a platform admin has no
+    ``restaurant_id``, is never tenant-scoped, and signs in through
+    ``/api/superadmin/auth`` with a ``scope=superadmin`` token. The tenant
+    guards reject that scope and the superadmin guard rejects ``scope=staff``,
+    so the two identities can never be confused for one another.
+    """
+
+    __tablename__ = "platform_admins"
+    __table_args__ = (
+        UniqueConstraint("email", name="uq_platform_admins_email"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    email: Mapped[str] = mapped_column(String(255), nullable=False)
+    full_name: Mapped[str] = mapped_column(String(120), nullable=False)
+    password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
+    is_active: Mapped[bool] = mapped_column(
+        Boolean, default=True, server_default=text("true"), nullable=False
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+
+# ---------------------------------------------------------------------------
+# SaaS subscriptions (TableTap's own revenue, never a diner's bill)
+# ---------------------------------------------------------------------------
+class SubscriptionPlan(TimestampMixin, Base):
+    """A sellable term of service, priced in NPR (B2B, not menu prices)."""
+
+    __tablename__ = "subscription_plans"
+    __table_args__ = (
+        UniqueConstraint("code", name="uq_subscription_plans_code"),
+        CheckConstraint("duration_days > 0", name="ck_subscription_plans_duration"),
+        CheckConstraint("price_npr >= 0", name="ck_subscription_plans_price"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    code: Mapped[str] = mapped_column(String(8), nullable=False)  # 1M, 3M, 6M, 1Y
+    name: Mapped[str] = mapped_column(String(80), nullable=False)
+    duration_days: Mapped[int] = mapped_column(Integer, nullable=False)
+    price_npr: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
+    is_active: Mapped[bool] = mapped_column(
+        Boolean, default=True, server_default=text("true"), nullable=False
+    )
+
+
+class SaasSubscription(TimestampMixin, Base):
+    """The current paid term of one restaurant.
+
+    One row per restaurant (extending a term rewrites this row); the money
+    trail lives in ``saas_payments``. ``manual_cutoff`` is the Superadmin's
+    instant switch and always wins over the dates. ``grace_ends_at`` is the
+    end of the read-only/settlement window after ``ends_at``.
+    """
+
+    __tablename__ = "saas_subscriptions"
+    __table_args__ = (
+        UniqueConstraint("restaurant_id", name="uq_saas_subscriptions_restaurant"),
+        CheckConstraint("ends_at > starts_at", name="ck_saas_subscriptions_period"),
+        CheckConstraint(
+            "grace_ends_at >= ends_at", name="ck_saas_subscriptions_grace"
+        ),
+        Index("ix_saas_subscriptions_status", "status"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    restaurant_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("restaurants.id", ondelete="CASCADE"), nullable=False
+    )
+    plan_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("subscription_plans.id", ondelete="RESTRICT"), nullable=False
+    )
+    status: Mapped[SubscriptionStatus] = mapped_column(
+        _enum(SubscriptionStatus, "saas_subscription_status"),
+        default=SubscriptionStatus.ACTIVE,
+        server_default=text("'ACTIVE'"),
+        nullable=False,
+    )
+    starts_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False
+    )
+    ends_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    grace_ends_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False
+    )
+    manual_cutoff: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=text("false"), nullable=False
+    )
+
+    restaurant: Mapped[Restaurant] = relationship(back_populates="subscription")
+    plan: Mapped[SubscriptionPlan] = relationship(lazy="joined")
+
+
+class SaasPayment(TimestampMixin, Base):
+    """A renewal claim waiting for (or already through) review.
+
+    This is the SaaS ledger, completely separate from ``payments`` (a diner
+    paying their food bill). Amounts come from the plan server-side; the
+    restaurant owner supplies only the method and a transfer reference.
+    """
+
+    __tablename__ = "saas_payments"
+    __table_args__ = (
+        CheckConstraint("amount_npr >= 0", name="ck_saas_payments_amount"),
+        Index("ix_saas_payments_restaurant_created", "restaurant_id", "created_at"),
+        Index("ix_saas_payments_status_created", "status", "created_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    restaurant_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("restaurants.id", ondelete="CASCADE"), nullable=False
+    )
+    subscription_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("saas_subscriptions.id", ondelete="SET NULL")
+    )
+    plan_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("subscription_plans.id", ondelete="RESTRICT"), nullable=False
+    )
+    amount_npr: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
+    payment_method: Mapped[SaasPaymentMethod] = mapped_column(
+        _enum(SaasPaymentMethod, "saas_payment_method"), nullable=False
+    )
+    reference_code: Mapped[str] = mapped_column(String(120), nullable=False)
+    proof_image_url: Mapped[str | None] = mapped_column(String(500))
+    status: Mapped[SaasPaymentStatus] = mapped_column(
+        _enum(SaasPaymentStatus, "saas_payment_status"),
+        default=SaasPaymentStatus.PENDING,
+        server_default=text("'PENDING'"),
+        nullable=False,
+    )
+    notes: Mapped[str | None] = mapped_column(Text)
+    reviewed_by: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("platform_admins.id", ondelete="SET NULL")
+    )
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    plan: Mapped[SubscriptionPlan] = relationship(lazy="joined")
+    restaurant: Mapped[Restaurant] = relationship(lazy="joined")
+    reviewer: Mapped[PlatformAdmin | None] = relationship(lazy="joined")
+    subscription: Mapped[SaasSubscription | None] = relationship()
