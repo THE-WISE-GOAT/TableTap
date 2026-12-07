@@ -18,8 +18,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import (
     AuthContext,
+    assert_active_subscription,
     assert_same_tenant,
     get_active_restaurant,
+    load_subscription_state,
     require_staff,
 )
 from app.core.qr import customer_url, png_bytes as qr_png, svg_bytes as qr_svg
@@ -185,6 +187,11 @@ async def table_qr_svg(
 ) -> Response:
     restaurant = await get_active_restaurant(session, slug)
     assert_same_tenant(ctx, restaurant)
+    # Downloading a QR is how a cut-off tenant would keep putting cards on
+    # tables, so it counts as a write even though the verb is GET.
+    assert_active_subscription(
+        await load_subscription_state(session, restaurant.id)
+    )
     table = await _scoped_table(session, restaurant, table_id)
 
     return Response(
@@ -209,6 +216,9 @@ async def table_qr_png(
 ) -> Response:
     restaurant = await get_active_restaurant(session, slug)
     assert_same_tenant(ctx, restaurant)
+    assert_active_subscription(
+        await load_subscription_state(session, restaurant.id)
+    )
     table = await _scoped_table(session, restaurant, table_id)
 
     return Response(
