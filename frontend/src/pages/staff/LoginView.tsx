@@ -1,4 +1,6 @@
 import { useState, type FormEvent } from "react";
+import { PasswordInput } from "../../components/ui/PasswordInput";
+import { ThemeToggle } from "../../components/ui/ThemeToggle";
 import { useStaffAuth } from "./auth";
 import { Button, Card, Field, inputClass } from "./ui";
 
@@ -36,7 +38,10 @@ export function LoginView({
   }
 
   return (
-    <main className="flex min-h-dvh items-center justify-center bg-stone-100 px-4 py-10">
+    <main className="relative flex min-h-dvh items-center justify-center bg-stone-100 px-4 py-10 dark:bg-stone-950">
+      <div className="absolute right-4 top-4">
+        <ThemeToggle />
+      </div>
       <div className="w-full max-w-sm">
         <div className="mb-5 text-center">
           <p className="text-xs font-semibold uppercase tracking-[0.2em] text-brand-700">
@@ -83,8 +88,7 @@ export function LoginView({
               />
             </Field>
             <Field label="Password">
-              <input
-                type="password"
+              <PasswordInput
                 value={password}
                 onChange={(event) => setPassword(event.target.value)}
                 className={inputClass}

@@ -43,6 +43,9 @@ class Settings(BaseSettings):
     # Local disk for uploaded dish photos (served at /media). Swap for object
     # storage in production; the API only ever stores the resulting URL.
     media_root: str = "media"
+    # Responsive menu photos (320/640/960 WebP) are served at /uploads with an
+    # immutable cache header. In Docker this is a mounted volume.
+    uploads_root: str = "uploads"
 
     # --- Auth ---------------------------------------------------------------
     access_token_expire_minutes: int = 15
@@ -85,6 +88,15 @@ class Settings(BaseSettings):
     default_timezone: str = "Asia/Kathmandu"
     default_currency: str = "NPR"
     default_vat_percent: float = 13.0
+
+    # --- SaaS subscriptions -------------------------------------------------
+    # Days after a paid term in which a restaurant keeps read access and can
+    # still settle open tables, but cannot take new orders.
+    saas_grace_days: int = 3
+    # Bootstrap operator seeded by ``seed.py``. Change these outside dev.
+    superadmin_email: str = "superadmin@tabletap.test"
+    superadmin_password: str = "SuperAdmin@123"
+    superadmin_name: str = "TableTap Superadmin"
 
     @field_validator("secret_key")
     @classmethod

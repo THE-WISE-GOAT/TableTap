@@ -163,12 +163,24 @@ export type SessionTracker = {
 /** The server answered, but refused the request. */
 export class ApiError extends Error {
   readonly status: number;
+  /** Machine-readable detail code, e.g. `SUBSCRIPTION_GRACE_PERIOD`. */
+  readonly code: string | null;
 
-  constructor(status: number, message: string) {
+  constructor(status: number, message: string, code: string | null = null) {
     super(message);
     this.name = "ApiError";
     this.status = status;
+    this.code = code;
   }
+}
+
+export function subscriptionBlock(
+  error: unknown,
+): "GRACE_PERIOD" | "EXPIRED" | null {
+  if (!(error instanceof ApiError)) return null;
+  if (error.code === "SUBSCRIPTION_GRACE_PERIOD") return "GRACE_PERIOD";
+  if (error.code === "SUBSCRIPTION_EXPIRED") return "EXPIRED";
+  return null;
 }
 
 /** The request never produced a response: offline, DNS failure, timeout. */
@@ -182,6 +194,10 @@ export class NetworkError extends Error {
 function detailMessage(status: number, body: unknown): string {
   const detail = (body as { detail?: unknown } | null)?.detail;
   if (typeof detail === "string") return detail;
+  if (detail && typeof detail === "object") {
+    const message = (detail as { message?: unknown }).message;
+    if (typeof message === "string" && message.trim()) return message;
+  }
   if (Array.isArray(detail) && detail.length > 0) {
     const first = detail[0] as { msg?: unknown } | undefined;
     if (first && typeof first.msg === "string") return first.msg;
@@ -211,7 +227,12 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     } catch {
       // Non-JSON error body.
     }
-    throw new ApiError(response.status, detailMessage(response.status, body));
+    const detail = (body as { detail?: unknown } | null)?.detail;
+    const code =
+      detail && typeof detail === "object" && typeof (detail as { code?: unknown }).code === "string"
+        ? ((detail as { code: string }).code)
+        : null;
+    throw new ApiError(response.status, detailMessage(response.status, body), code);
   }
 
   if (response.status === 204) return undefined as T;

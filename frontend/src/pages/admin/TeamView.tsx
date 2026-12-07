@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { PasswordInput } from "../../components/ui/PasswordInput";
 import {
   createStaffMember,
   fetchStaffMembers,
@@ -156,8 +157,7 @@ export function TeamView({ token, slug }: { token: string; slug: string }) {
             />
           </Field>
           <Field label="Temporary password" hint="At least 8 characters">
-            <input
-              type="text"
+            <PasswordInput
               value={form.password}
               onChange={(event) =>
                 setForm((current) => ({ ...current, password: event.target.value }))

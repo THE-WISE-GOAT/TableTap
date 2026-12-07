@@ -16,6 +16,7 @@ import pytest
 from sqlalchemy import select
 
 import app.api.orders as orders_api
+from app.core.subscriptions import ensure_plans, new_period, sync_status
 from app.db import SessionLocal
 from app.models import (
     MenuCategory,
@@ -25,6 +26,7 @@ from app.models import (
     OrderStatus,
     OrderType,
     Restaurant,
+    SaasSubscription,
     SessionStatus,
     TableSession,
 )
@@ -39,6 +41,20 @@ async def menu() -> SimpleNamespace:
         )
         session.add(restaurant)
         await session.flush()
+
+        plans = await ensure_plans(session)
+        plan = plans["1M"]
+        starts, ends, grace = new_period(duration_days=plan.duration_days)
+        subscription = SaasSubscription(
+            restaurant=restaurant,
+            plan=plan,
+            starts_at=starts,
+            ends_at=ends,
+            grace_ends_at=grace,
+            manual_cutoff=False,
+        )
+        sync_status(subscription)
+        session.add(subscription)
 
         category = MenuCategory(restaurant_id=restaurant.id, name="Momo")
         session.add(category)

@@ -53,8 +53,9 @@ export function Button({
   const variants = {
     primary: "bg-brand-600 text-white hover:bg-brand-700 disabled:bg-stone-300",
     secondary:
-      "border border-stone-300 bg-white text-stone-700 hover:bg-stone-50 disabled:opacity-50",
-    ghost: "text-stone-600 hover:bg-stone-100 disabled:opacity-50",
+      "border border-stone-300 bg-white text-stone-700 hover:bg-stone-50 disabled:opacity-50 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-200 dark:hover:bg-stone-800",
+    ghost:
+      "text-stone-600 hover:bg-stone-100 disabled:opacity-50 dark:text-stone-300 dark:hover:bg-stone-800",
     danger: "bg-red-600 text-white hover:bg-red-700 disabled:bg-stone-300",
     success:
       "bg-emerald-600 text-white hover:bg-emerald-700 disabled:bg-stone-300",
@@ -91,7 +92,7 @@ export function Card({
 }) {
   return (
     <div
-      className={`rounded-2xl border border-stone-200 bg-white shadow-sm ${className}`}
+      className={`rounded-2xl border border-stone-200 bg-white shadow-sm dark:border-stone-800 dark:bg-stone-900 ${className}`}
     >
       {children}
     </div>
@@ -121,7 +122,7 @@ export function Field({
 }
 
 export const inputClass =
-  "w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm outline-none placeholder:text-stone-400 focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20";
+  "w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm outline-none placeholder:text-stone-400 focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-100 dark:placeholder:text-stone-500";
 
 export function Toggle({
   checked,
@@ -143,7 +144,7 @@ export function Toggle({
       disabled={disabled}
       onClick={() => onChange(!checked)}
       className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition disabled:opacity-40 ${
-        checked ? "bg-emerald-500" : "bg-stone-300"
+        checked ? "bg-emerald-500" : "bg-stone-300 dark:bg-stone-600"
       }`}
     >
       <span
@@ -204,11 +205,11 @@ export function Modal({
         aria-label={title}
         tabIndex={-1}
         onClick={(event) => event.stopPropagation()}
-        className={`flex max-h-[92dvh] w-full flex-col rounded-t-2xl bg-white shadow-2xl outline-none sm:rounded-2xl ${
+        className={`flex max-h-[92dvh] w-full flex-col rounded-t-2xl bg-white shadow-2xl outline-none dark:bg-stone-900 sm:rounded-2xl ${
           wide ? "sm:max-w-3xl" : "sm:max-w-lg"
         }`}
       >
-        <div className="flex items-start justify-between gap-3 border-b border-stone-100 px-4 py-3">
+        <div className="flex items-start justify-between gap-3 border-b border-stone-100 px-4 py-3 dark:border-stone-800">
           <div className="min-w-0">
             <h2 className="truncate text-base font-semibold text-stone-900">{title}</h2>
             {subtitle ? (
@@ -235,7 +236,9 @@ export function Modal({
         <div className="flex-1 overflow-y-auto px-4 py-4">{children}</div>
 
         {footer ? (
-          <div className="border-t border-stone-100 px-4 py-3">{footer}</div>
+          <div className="border-t border-stone-100 px-4 py-3 dark:border-stone-800">
+            {footer}
+          </div>
         ) : null}
       </div>
     </div>

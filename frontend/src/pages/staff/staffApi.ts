@@ -186,6 +186,57 @@ export type Analytics = {
   top_dishes: TopDish[];
 };
 
+// ---------------------------------------------------------------------------
+// SaaS subscription and billing
+// ---------------------------------------------------------------------------
+export type PlanOut = {
+  id: string;
+  code: string;
+  name: string;
+  duration_days: number;
+  price_npr: string;
+  is_active: boolean;
+};
+
+export type SaasPaymentMethod =
+  | "BANK_TRANSFER"
+  | "ESEWA_QR"
+  | "KHALTI_QR"
+  | "CASH";
+
+export type SaasPayment = {
+  id: string;
+  restaurant_id: string;
+  restaurant_name: string | null;
+  restaurant_slug: string | null;
+  subscription_id: string | null;
+  plan_id: string;
+  plan_code: string | null;
+  amount_npr: string;
+  payment_method: string;
+  reference_code: string;
+  proof_image_url: string | null;
+  status: "PENDING" | "APPROVED" | "REJECTED";
+  notes: string | null;
+  reviewed_at: string | null;
+  created_at: string;
+};
+
+export type SubscriptionState = "ACTIVE" | "GRACE_PERIOD" | "EXPIRED" | "SUSPENDED";
+
+export type AdminSubscriptionStatus = {
+  restaurant_id: string;
+  restaurant_name: string;
+  plan: PlanOut | null;
+  status: SubscriptionState;
+  starts_at: string | null;
+  ends_at: string | null;
+  grace_ends_at: string | null;
+  manual_cutoff: boolean;
+  available_plans: PlanOut[];
+  payments: SaasPayment[];
+};
+
 export class StaffApiError extends Error {
   readonly status: number;
 
@@ -633,6 +684,34 @@ export function fetchAnalytics(
   date: string,
 ): Promise<Analytics> {
   return send(`/api/admin/r/${enc(slug)}/analytics?date=${enc(date)}`, token);
+}
+
+export function fetchSubscriptionStatus(
+  token: string,
+): Promise<AdminSubscriptionStatus> {
+  return send("/api/admin/subscription/status", token);
+}
+
+export function requestRenewal(
+  token: string,
+  payload: {
+    plan_code: string;
+    payment_method: SaasPaymentMethod;
+    reference_code: string;
+    notes?: string | null;
+    proof?: File | null;
+  },
+): Promise<SaasPayment> {
+  const body = new FormData();
+  body.append("plan_code", payload.plan_code);
+  body.append("payment_method", payload.payment_method);
+  body.append("reference_code", payload.reference_code);
+  if (payload.notes) body.append("notes", payload.notes);
+  if (payload.proof) body.append("proof", payload.proof);
+  return send("/api/admin/subscription/renew", token, {
+    method: "POST",
+    body,
+  });
 }
 
 export function downloadAnalyticsCsv(

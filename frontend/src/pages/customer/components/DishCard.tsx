@@ -24,7 +24,7 @@ export function DishCard({ item, lang, dataSaver, onOpen }: DishCardProps) {
         type="button"
         onClick={onOpen}
         disabled={!item.is_available}
-        className="flex w-full gap-3 rounded-2xl border border-stone-200 bg-white p-3 text-left shadow-sm transition active:scale-[0.995] disabled:opacity-60"
+        className="flex w-full gap-3 rounded-2xl border border-stone-200 bg-white p-3 text-left shadow-sm transition active:scale-[0.995] disabled:opacity-60 dark:border-stone-800 dark:bg-stone-900"
       >
         {hasImage ? (
           <img
@@ -38,14 +38,16 @@ export function DishCard({ item, lang, dataSaver, onOpen }: DishCardProps) {
 
         <div className="min-w-0 flex-1">
           <div className="flex items-start justify-between gap-2">
-            <h3 className="text-sm font-semibold leading-snug text-stone-900">{name}</h3>
+            <h3 className="text-sm font-semibold leading-snug text-stone-900 dark:text-stone-100">
+              {name}
+            </h3>
             <span className="whitespace-nowrap text-sm font-semibold text-brand-700">
               {formatNpr(item.base_price_npr)}
             </span>
           </div>
 
           {description ? (
-            <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-stone-500">
+            <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-stone-500 dark:text-stone-400">
               {description}
             </p>
           ) : null}
@@ -61,7 +63,7 @@ export function DishCard({ item, lang, dataSaver, onOpen }: DishCardProps) {
 
           <div className="mt-2 flex items-center justify-between">
             {!item.is_available ? (
-              <span className="rounded-full bg-stone-100 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-stone-500">
+              <span className="rounded-full bg-stone-100 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-stone-500 dark:bg-stone-800 dark:text-stone-400">
                 {t("soldOut")}
               </span>
             ) : (
