@@ -83,6 +83,9 @@ class RestaurantOut(BaseModel):
     currency: str
     vat_percent: Decimal
     service_charge_percent: Decimal
+    primary_color: str
+    accent_color: str
+    logo_url: str | None = None
     is_active: bool
 
 
