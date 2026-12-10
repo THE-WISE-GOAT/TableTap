@@ -10,6 +10,7 @@ export type SuperadminSession = {
 type SuperadminAuthState = {
   session: SuperadminSession | null;
   signIn: (email: string, password: string) => Promise<void>;
+  updateAdmin: (admin: Partial<SuperadminUser>) => void;
   signOut: () => void;
 };
 
@@ -35,6 +36,17 @@ export const useSuperadminAuth = create<SuperadminAuthState>()(
         });
       },
 
+      updateAdmin: (admin) =>
+        set((state) =>
+          state.session
+            ? {
+                session: {
+                  ...state.session,
+                  admin: { ...state.session.admin, ...admin },
+                },
+              }
+            : {},
+        ),
       signOut: () => set({ session: null }),
     }),
     {
