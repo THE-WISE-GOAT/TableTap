@@ -15,20 +15,23 @@ from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
+from starlette.concurrency import run_in_threadpool
 
 from app.api.deps import SuperadminContext, require_superadmin
+from app.api.upload_utils import read_image_upload
 from app.core.security import (
     create_access_token,
     create_superadmin_token,
     hash_password,
     verify_password,
 )
+from app.core.starter_templates import DEFAULT_VAT, STARTER_TEMPLATES, get_template
 from app.core.subscriptions import extended_period, new_period, sync_status
 from app.db import get_session
 from app.models import (
@@ -50,6 +53,8 @@ from app.schemas_saas import (
     plan_out,
     subscription_summary,
 )
+from app.services.images import ImageError, process_avatar
+from app.services.provisioning import provision_starter_pack
 
 router = APIRouter(prefix="/api/superadmin", tags=["superadmin"])
 
@@ -67,6 +72,7 @@ class SuperadminOut(BaseModel):
     id: uuid.UUID
     email: str
     full_name: str
+    avatar_url: str | None = None
 
 
 class SuperadminLoginIn(BaseModel):
@@ -81,6 +87,30 @@ class SuperadminLoginOut(BaseModel):
     token_type: str = "bearer"
     expires_in: int
     admin: SuperadminOut
+
+
+class SuperadminProfileIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    full_name: str = Field(min_length=1, max_length=120)
+
+
+class SuperadminPasswordIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    current_password: str = Field(min_length=1, max_length=128)
+    new_password: str = Field(min_length=8, max_length=128)
+
+
+class TenantAdminPasswordIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    new_password: str = Field(min_length=8, max_length=128)
+
+
+class AdminPasswordResetOut(BaseModel):
+    message: str
+    admin_email: str
 
 
 class TenantAdminOut(BaseModel):
@@ -98,6 +128,10 @@ class SuperadminRestaurantOut(BaseModel):
     phone: str | None
     vat_percent: Decimal
     service_charge_percent: Decimal
+    primary_color: str
+    accent_color: str
+    logo_url: str | None
+    starter_template: str | None
     is_active: bool
     created_at: datetime
     admin: TenantAdminOut | None
@@ -119,13 +153,16 @@ class RestaurantCreateIn(BaseModel):
     slug: str = Field(min_length=2, max_length=80, pattern=SLUG_PATTERN)
     address: str | None = Field(default=None, max_length=255)
     phone: str | None = Field(default=None, max_length=24)
-    vat_percent: Decimal = Field(
-        default=Decimal("13.00"), ge=0, le=100, max_digits=5, decimal_places=2
+    # Optional overrides. When omitted, the starter template's defaults win;
+    # without a template the column defaults (13% VAT, 0% service) apply.
+    vat_percent: Decimal | None = Field(
+        default=None, ge=0, le=100, max_digits=5, decimal_places=2
     )
-    service_charge_percent: Decimal = Field(
-        default=Decimal("0.00"), ge=0, le=100, max_digits=5, decimal_places=2
+    service_charge_percent: Decimal | None = Field(
+        default=None, ge=0, le=100, max_digits=5, decimal_places=2
     )
     plan_code: str = Field(default="1M", min_length=1, max_length=8)
+    template_code: str | None = Field(default=None, max_length=32)
     admin: NewTenantAdminIn
 
 
@@ -133,12 +170,21 @@ class RestaurantStatusIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     manual_cutoff: bool | None = None
+    # Deactivating hides the tenant from customers and staff (404 on public
+    # routes); it is separate from a subscription cutoff, which is temporary.
+    is_active: bool | None = None
     admin_password: str | None = Field(default=None, min_length=8, max_length=128)
 
     @model_validator(mode="after")
     def _needs_a_change(self) -> "RestaurantStatusIn":
-        if self.manual_cutoff is None and self.admin_password is None:
-            raise ValueError("Provide manual_cutoff and/or admin_password")
+        if (
+            self.manual_cutoff is None
+            and self.is_active is None
+            and self.admin_password is None
+        ):
+            raise ValueError(
+                "Provide manual_cutoff, is_active and/or admin_password"
+            )
         return self
 
 
@@ -165,6 +211,20 @@ class PaymentReviewIn(BaseModel):
     notes: str | None = Field(default=None, max_length=1000)
 
 
+class StarterTemplateOut(BaseModel):
+    code: str
+    name: str
+    description: str
+    primary_color: str
+    accent_color: str
+    vat_percent: Decimal
+    service_charge_percent: Decimal
+    tables: int
+    categories: int
+    items: int
+    groups: int
+
+
 class DemoAdminTokenOut(BaseModel):
     access_token: str
     token_type: str = "bearer"
@@ -177,7 +237,12 @@ class DemoAdminTokenOut(BaseModel):
 # Helpers
 # ---------------------------------------------------------------------------
 def _admin_out(admin: PlatformAdmin) -> SuperadminOut:
-    return SuperadminOut(id=admin.id, email=admin.email, full_name=admin.full_name)
+    return SuperadminOut(
+        id=admin.id,
+        email=admin.email,
+        full_name=admin.full_name,
+        avatar_url=admin.avatar_url,
+    )
 
 
 def _tenant_admin_out(user: User | None) -> TenantAdminOut | None:
@@ -204,6 +269,10 @@ def _restaurant_out(
         phone=restaurant.phone,
         vat_percent=restaurant.vat_percent,
         service_charge_percent=restaurant.service_charge_percent,
+        primary_color=restaurant.primary_color,
+        accent_color=restaurant.accent_color,
+        logo_url=restaurant.logo_url,
+        starter_template=restaurant.starter_template,
         is_active=restaurant.is_active,
         created_at=restaurant.created_at,
         admin=_tenant_admin_out(admin),
@@ -271,6 +340,110 @@ async def me(ctx: SuperadminContext = Depends(require_superadmin)) -> Superadmin
     return _admin_out(ctx.admin)
 
 
+@router.patch("/auth/profile", response_model=SuperadminOut)
+async def update_profile(
+    payload: SuperadminProfileIn,
+    ctx: SuperadminContext = Depends(require_superadmin),
+    session: AsyncSession = Depends(get_session),
+) -> SuperadminOut:
+    admin = await session.get(PlatformAdmin, ctx.admin.id)
+    if admin is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED, detail="Not authenticated"
+        )
+    admin.full_name = payload.full_name.strip()
+    await session.commit()
+    await session.refresh(admin)
+    return _admin_out(admin)
+
+
+@router.post("/auth/password")
+async def change_password(
+    payload: SuperadminPasswordIn,
+    ctx: SuperadminContext = Depends(require_superadmin),
+    session: AsyncSession = Depends(get_session),
+) -> dict[str, str]:
+    admin = await session.get(PlatformAdmin, ctx.admin.id)
+    if admin is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED, detail="Not authenticated"
+        )
+    if not verify_password(payload.current_password, admin.password_hash):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="The current password is incorrect",
+        )
+    if payload.current_password == payload.new_password:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Choose a password that is different from the current one",
+        )
+    admin.password_hash = hash_password(payload.new_password)
+    await session.commit()
+    return {"message": "Password changed."}
+
+
+@router.post("/auth/avatar", response_model=SuperadminOut)
+async def upload_avatar(
+    file: UploadFile = File(...),
+    ctx: SuperadminContext = Depends(require_superadmin),
+    session: AsyncSession = Depends(get_session),
+) -> SuperadminOut:
+    data = await read_image_upload(file)
+    try:
+        url = await run_in_threadpool(
+            process_avatar,
+            data=data,
+            content_type=file.content_type,
+            owner_id=ctx.admin.id,
+        )
+    except ImageError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)
+        ) from exc
+    except OSError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=(
+                "The profile picture could not be saved. Check that the "
+                "uploads folder is writable."
+            ),
+        ) from exc
+
+    admin = await session.get(PlatformAdmin, ctx.admin.id)
+    if admin is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED, detail="Not authenticated"
+        )
+    admin.avatar_url = url
+    await session.commit()
+    await session.refresh(admin)
+    return _admin_out(admin)
+
+
+@router.get("/starter-templates", response_model=list[StarterTemplateOut])
+async def list_starter_templates(
+    _ctx: SuperadminContext = Depends(require_superadmin),
+) -> list[StarterTemplateOut]:
+    """The packs the create form can pick from, with their defaults."""
+    return [
+        StarterTemplateOut(
+            code=template.code,
+            name=template.name,
+            description=template.description,
+            primary_color=template.primary_color,
+            accent_color=template.accent_color,
+            vat_percent=Decimal(DEFAULT_VAT),
+            service_charge_percent=Decimal(template.service_charge_percent),
+            tables=11,
+            categories=len(template.categories),
+            items=sum(len(category.items) for category in template.categories),
+            groups=len(template.groups),
+        )
+        for template in STARTER_TEMPLATES
+    ]
+
+
 # ---------------------------------------------------------------------------
 # Restaurants
 # ---------------------------------------------------------------------------
@@ -323,6 +496,12 @@ async def create_restaurant(
     slug = payload.slug.strip().lower()
     email = payload.admin.email.strip().lower()
     plan = await _plan_for(session, payload.plan_code)
+    try:
+        template = get_template(payload.template_code)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)
+        ) from exc
 
     if await session.scalar(select(Restaurant.id).where(Restaurant.slug == slug)):
         raise HTTPException(
@@ -341,12 +520,28 @@ async def create_restaurant(
         address=(payload.address or "").strip() or None,
         phone=(payload.phone or "").strip() or None,
         currency="NPR",
-        vat_percent=payload.vat_percent,
-        service_charge_percent=payload.service_charge_percent,
+        vat_percent=(
+            payload.vat_percent
+            if payload.vat_percent is not None
+            else Decimal("13.00")
+        ),
+        service_charge_percent=(
+            payload.service_charge_percent
+            if payload.service_charge_percent is not None
+            else Decimal("0.00")
+        ),
         is_active=True,
     )
     session.add(restaurant)
     await session.flush()
+
+    # Tables, menu, add-ons and branding land in the same transaction as the
+    # tenant, so a half-provisioned restaurant can never be visible.
+    await provision_starter_pack(session, restaurant, template.code if template else None)
+    if payload.vat_percent is not None:
+        restaurant.vat_percent = payload.vat_percent
+    if payload.service_charge_percent is not None:
+        restaurant.service_charge_percent = payload.service_charge_percent
 
     admin = User(
         restaurant_id=restaurant.id,
@@ -382,6 +577,36 @@ async def create_restaurant(
     return _restaurant_out(restaurant, admin, subscription)
 
 
+@router.post(
+    "/restaurants/{restaurant_id}/admin-password",
+    response_model=AdminPasswordResetOut,
+    summary="Reset a restaurant admin's forgotten password",
+)
+async def reset_admin_password(
+    restaurant_id: uuid.UUID,
+    payload: TenantAdminPasswordIn,
+    _ctx: SuperadminContext = Depends(require_superadmin),
+    session: AsyncSession = Depends(get_session),
+) -> AdminPasswordResetOut:
+    restaurant = await session.get(Restaurant, restaurant_id)
+    if restaurant is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Restaurant not found"
+        )
+    admin = await _tenant_admin(session, restaurant.id)
+    if admin is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="This restaurant has no admin account",
+        )
+    admin.hashed_password = hash_password(payload.new_password)
+    await session.commit()
+    return AdminPasswordResetOut(
+        message=f"Admin password reset for {restaurant.name.rstrip('.')}.",
+        admin_email=admin.email,
+    )
+
+
 @router.patch(
     "/restaurants/{restaurant_id}/status",
     response_model=SuperadminRestaurantOut,
@@ -415,6 +640,9 @@ async def update_restaurant_status(
             )
         subscription.manual_cutoff = payload.manual_cutoff
         sync_status(subscription)
+
+    if payload.is_active is not None:
+        restaurant.is_active = payload.is_active
 
     admin: User | None = None
     if payload.admin_password is not None:

@@ -72,12 +72,23 @@ class StaffPatchIn(BaseModel):
     password: str | None = Field(default=None, min_length=8, max_length=128)
 
 
+class StaffPasswordResetIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    new_password: str = Field(min_length=8, max_length=128)
+
+
 class SettingsOut(BaseModel):
     name: str
     slug: str
     currency: str
     vat_percent: Decimal
     service_charge_percent: Decimal
+    primary_color: str
+    accent_color: str
+    logo_url: str | None
+    receipt_header: str | None
+    receipt_footer: str | None
     esewa_product_code: str | None
     esewa_secret_key_set: bool
     khalti_secret_key_set: bool
@@ -90,6 +101,15 @@ class SettingsIn(BaseModel):
 
     vat_percent: Decimal | None = Field(default=None, ge=0, le=100)
     service_charge_percent: Decimal | None = Field(default=None, ge=0, le=100)
+    primary_color: str | None = Field(
+        default=None, max_length=9, pattern=r"^#[0-9a-fA-F]{6}$"
+    )
+    accent_color: str | None = Field(
+        default=None, max_length=9, pattern=r"^#[0-9a-fA-F]{6}$"
+    )
+    logo_url: str | None = Field(default=None, max_length=500)
+    receipt_header: str | None = Field(default=None, max_length=160)
+    receipt_footer: str | None = Field(default=None, max_length=240)
     esewa_product_code: str | None = Field(default=None, max_length=64)
     # Secrets are write-only: null/absent leaves the stored value untouched,
     # an empty string clears it.
@@ -140,6 +160,11 @@ def _settings_out(restaurant: Restaurant) -> SettingsOut:
         currency=restaurant.currency,
         vat_percent=restaurant.vat_percent,
         service_charge_percent=restaurant.service_charge_percent,
+        primary_color=restaurant.primary_color,
+        accent_color=restaurant.accent_color,
+        logo_url=restaurant.logo_url,
+        receipt_header=restaurant.receipt_header,
+        receipt_footer=restaurant.receipt_footer,
         esewa_product_code=restaurant.esewa_product_code,
         esewa_secret_key_set=bool(restaurant.esewa_secret_key),
         khalti_secret_key_set=bool(restaurant.khalti_secret_key),
@@ -327,6 +352,48 @@ async def create_staff(
     return _staff_out(user)
 
 
+@router.post(
+    "/api/admin/staff/{user_id}/password",
+    response_model=StaffMemberOut,
+    summary="Reset a team member's forgotten password",
+)
+async def reset_staff_password(
+    user_id: uuid.UUID,
+    payload: StaffPasswordResetIn,
+    ctx: AuthContext = Depends(require_admin),
+    session: AsyncSession = Depends(get_session),
+) -> StaffMemberOut:
+    """Owner-only reset, scoped to the admin's own restaurant.
+
+    Targets a STAFF account only: admins change their own password from the
+    profile dialog, so one owner cannot take over another admin login here.
+    """
+    user = await session.scalar(
+        select(User).where(
+            User.id == user_id, User.restaurant_id == ctx.restaurant_id
+        )
+    )
+    if user is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Staff member not found"
+        )
+    if user.role is not UserRole.STAFF:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Only staff passwords can be reset here. An admin changes their own password from Profile.",
+        )
+    if user.id == ctx.user.id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Change your own password from your profile",
+        )
+
+    user.hashed_password = hash_password(payload.new_password)
+    await session.commit()
+    await session.refresh(user)
+    return _staff_out(user)
+
+
 @router.patch("/api/admin/staff/{user_id}", response_model=StaffMemberOut)
 async def update_staff(
     user_id: uuid.UUID,
@@ -405,6 +472,16 @@ async def update_settings(
         restaurant.service_charge_percent = quantize_npr(
             payload.service_charge_percent
         )
+    if payload.primary_color is not None:
+        restaurant.primary_color = payload.primary_color.lower()
+    if payload.accent_color is not None:
+        restaurant.accent_color = payload.accent_color.lower()
+    if "logo_url" in fields:
+        restaurant.logo_url = (payload.logo_url or "").strip() or None
+    if "receipt_header" in fields:
+        restaurant.receipt_header = (payload.receipt_header or "").strip() or None
+    if "receipt_footer" in fields:
+        restaurant.receipt_footer = (payload.receipt_footer or "").strip() or None
     if "esewa_product_code" in fields:
         restaurant.esewa_product_code = (
             (payload.esewa_product_code or "").strip() or None

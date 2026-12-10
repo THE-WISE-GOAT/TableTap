@@ -4,6 +4,7 @@ export type SuperadminUser = {
   id: string;
   email: string;
   full_name: string;
+  avatar_url?: string | null;
 };
 
 export type TenantAdmin = {
@@ -31,10 +32,28 @@ export type SuperadminRestaurant = {
   phone: string | null;
   vat_percent: string;
   service_charge_percent: string;
+  primary_color: string;
+  accent_color: string;
+  logo_url: string | null;
+  starter_template: string | null;
   is_active: boolean;
   created_at: string;
   admin: TenantAdmin | null;
   subscription: SubscriptionSummary | null;
+};
+
+export type StarterTemplate = {
+  code: string;
+  name: string;
+  description: string;
+  primary_color: string;
+  accent_color: string;
+  vat_percent: string;
+  service_charge_percent: string;
+  tables: number;
+  categories: number;
+  items: number;
+  groups: number;
 };
 
 export type PlanOut = {
@@ -162,6 +181,54 @@ export function superadminLogin(
   });
 }
 
+export function updateSuperadminProfile(
+  token: string,
+  fullName: string,
+): Promise<SuperadminUser> {
+  return send("/api/superadmin/auth/profile", token, {
+    method: "PATCH",
+    body: JSON.stringify({ full_name: fullName }),
+  });
+}
+
+export function changeSuperadminPassword(
+  token: string,
+  currentPassword: string,
+  newPassword: string,
+): Promise<{ message: string }> {
+  return send("/api/superadmin/auth/password", token, {
+    method: "POST",
+    body: JSON.stringify({
+      current_password: currentPassword,
+      new_password: newPassword,
+    }),
+  });
+}
+
+export function uploadSuperadminAvatar(
+  token: string,
+  file: File,
+): Promise<SuperadminUser> {
+  const body = new FormData();
+  body.append("file", file);
+  return send("/api/superadmin/auth/avatar", token, { method: "POST", body });
+}
+
+export function resetAdminPassword(
+  token: string,
+  restaurantId: string,
+  newPassword: string,
+): Promise<{ message: string; admin_email: string }> {
+  return send(
+    `/api/superadmin/restaurants/${encodeURIComponent(restaurantId)}/admin-password`,
+    token,
+    {
+      method: "POST",
+      body: JSON.stringify({ new_password: newPassword }),
+    },
+  );
+}
+
 export function fetchRestaurants(token: string): Promise<SuperadminRestaurant[]> {
   return send("/api/superadmin/restaurants", token);
 }
@@ -176,6 +243,7 @@ export function createRestaurant(
     vat_percent: string;
     service_charge_percent: string;
     plan_code: string;
+    template_code: string | null;
     admin: { full_name: string; email: string; password: string };
   },
 ): Promise<SuperadminRestaurant> {
@@ -185,10 +253,14 @@ export function createRestaurant(
   });
 }
 
+export function fetchStarterTemplates(token: string): Promise<StarterTemplate[]> {
+  return send("/api/superadmin/starter-templates", token);
+}
+
 export function updateRestaurantStatus(
   token: string,
   restaurantId: string,
-  payload: { manual_cutoff?: boolean; admin_password?: string },
+  payload: { manual_cutoff?: boolean; is_active?: boolean; admin_password?: string },
 ): Promise<SuperadminRestaurant> {
   return send(`/api/superadmin/restaurants/${encodeURIComponent(restaurantId)}/status`, token, {
     method: "PATCH",

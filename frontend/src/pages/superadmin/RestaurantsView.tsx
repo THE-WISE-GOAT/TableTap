@@ -16,7 +16,10 @@ import {
   assignSubscription,
   createRestaurant,
   fetchRestaurants,
+  fetchStarterTemplates,
+  resetAdminPassword,
   updateRestaurantStatus,
+  type StarterTemplate,
   type SuperadminRestaurant,
 } from "./superadminApi";
 import {
@@ -34,6 +37,7 @@ type AddForm = {
   vat: string;
   service: string;
   plan: string;
+  template: string;
   admin_name: string;
   admin_email: string;
   admin_password: string;
@@ -47,6 +51,7 @@ const EMPTY_ADD: AddForm = {
   vat: "13.00",
   service: "0.00",
   plan: "1M",
+  template: "fast-food",
   admin_name: "",
   admin_email: "",
   admin_password: "",
@@ -54,6 +59,7 @@ const EMPTY_ADD: AddForm = {
 
 export function RestaurantsView({ token }: { token: string }) {
   const [restaurants, setRestaurants] = useState<SuperadminRestaurant[]>([]);
+  const [templates, setTemplates] = useState<StarterTemplate[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -74,10 +80,19 @@ export function RestaurantsView({ token }: { token: string }) {
   const [passwordBusy, setPasswordBusy] = useState(false);
   const [passwordError, setPasswordError] = useState<string | null>(null);
 
+  const selectedTemplate = templates.find(
+    (template) => template.code === addForm.template,
+  );
+
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      setRestaurants(await fetchRestaurants(token));
+      const [tenants, packs] = await Promise.all([
+        fetchRestaurants(token),
+        fetchStarterTemplates(token),
+      ]);
+      setRestaurants(tenants);
+      setTemplates(packs);
       setError(null);
     } catch (loadError) {
       setError(
@@ -107,6 +122,7 @@ export function RestaurantsView({ token }: { token: string }) {
         vat_percent: addForm.vat,
         service_charge_percent: addForm.service,
         plan_code: addForm.plan,
+        template_code: addForm.template || null,
         admin: {
           full_name: addForm.admin_name.trim(),
           email: addForm.admin_email.trim(),
@@ -115,7 +131,7 @@ export function RestaurantsView({ token }: { token: string }) {
       });
       setRestaurants((current) => [...current, created]);
       setMessage(
-        `${created.name} created with ${created.admin?.email ?? "its admin"} and a ${addForm.plan} term.`,
+        `${created.name} created with ${created.admin?.email ?? "its admin"}, a ${addForm.plan} term and the ${addForm.template} starter pack.`,
       );
       setAddOpen(false);
       setAddForm(EMPTY_ADD);
@@ -162,6 +178,44 @@ export function RestaurantsView({ token }: { token: string }) {
     }
   }
 
+  async function toggleActive(restaurant: SuperadminRestaurant) {
+    const verb = restaurant.is_active ? "deactivate" : "activate";
+    if (
+      !window.confirm(
+        `Are you sure you want to ${verb} ${restaurant.name}? ` +
+          (restaurant.is_active
+            ? "Its menu and staff screens will stop responding until it is activated again."
+            : "Its menu and staff screens will work again immediately."),
+      )
+    ) {
+      return;
+    }
+    setBusyId(restaurant.id);
+    setError(null);
+    setMessage(null);
+    try {
+      const updated = await updateRestaurantStatus(token, restaurant.id, {
+        is_active: !restaurant.is_active,
+      });
+      setRestaurants((current) =>
+        current.map((entry) => (entry.id === updated.id ? updated : entry)),
+      );
+      setMessage(
+        updated.is_active
+          ? `${updated.name} is active again.`
+          : `${updated.name} is deactivated.`,
+      );
+    } catch (toggleError) {
+      setError(
+        toggleError instanceof Error
+          ? toggleError.message
+          : "The restaurant could not be updated.",
+      );
+    } finally {
+      setBusyId(null);
+    }
+  }
+
   function openPlan(restaurant: SuperadminRestaurant) {
     setPlanFor(restaurant);
     setPlanCode(restaurant.subscription?.plan_code ?? "1M");
@@ -197,9 +251,7 @@ export function RestaurantsView({ token }: { token: string }) {
     setPasswordBusy(true);
     setPasswordError(null);
     try {
-      await updateRestaurantStatus(token, passwordFor.id, {
-        admin_password: newPassword,
-      });
+      await resetAdminPassword(token, passwordFor.id, newPassword);
       setMessage(`Admin password reset for ${passwordFor.name}.`);
       setPasswordFor(null);
       setNewPassword("");
@@ -297,6 +349,14 @@ export function RestaurantsView({ token }: { token: string }) {
                     </td>
                     <td className="whitespace-nowrap px-3 py-3">
                       <Badge tone={statusTone(status)}>{statusLabel(status)}</Badge>
+                      <div className="mt-1 flex flex-col items-start gap-1">
+                        {!restaurant.is_active ? (
+                          <Badge tone="danger">DEACTIVATED</Badge>
+                        ) : null}
+                        {restaurant.starter_template ? (
+                          <Badge tone="neutral">{restaurant.starter_template}</Badge>
+                        ) : null}
+                      </div>
                     </td>
                     <td className="px-3 py-3">
                       <div className="flex flex-wrap justify-end gap-1.5">
@@ -314,6 +374,14 @@ export function RestaurantsView({ token }: { token: string }) {
                           onClick={() => openPlan(restaurant)}
                         >
                           Extend / Change plan
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant={restaurant.is_active ? "ghost" : "success"}
+                          disabled={busyId === restaurant.id}
+                          onClick={() => void toggleActive(restaurant)}
+                        >
+                          {restaurant.is_active ? "Deactivate" : "Activate"}
                         </Button>
                         <Button
                           size="sm"
@@ -420,6 +488,49 @@ export function RestaurantsView({ token }: { token: string }) {
                 inputMode="decimal"
               />
             </Field>
+          </div>
+
+          <div className="rounded-xl border border-stone-200 p-3">
+            <p className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-stone-500">
+              Starter template
+            </p>
+            <Field
+              label="Menu pack"
+              hint="Tables, menu, add-ons, colours and receipt text are created with the tenant."
+            >
+              <select
+                value={addForm.template}
+                onChange={(event) => {
+                  const code = event.target.value;
+                  const pack = templates.find((entry) => entry.code === code);
+                  setAddForm((current) => ({
+                    ...current,
+                    template: code,
+                    vat: pack?.vat_percent ?? current.vat,
+                    service: pack?.service_charge_percent ?? current.service,
+                  }));
+                }}
+                className={inputClass}
+              >
+                {templates.map((pack) => (
+                  <option key={pack.code} value={pack.code}>
+                    {pack.name}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            {selectedTemplate ? (
+              <div className="mt-2 rounded-lg bg-stone-50 px-3 py-2 text-[11px] leading-relaxed text-stone-600 dark:bg-stone-800/60 dark:text-stone-300">
+                <p>{selectedTemplate.description}</p>
+                <p className="mt-1 font-medium">
+                  {selectedTemplate.tables} tables and counter ·{" "}
+                  {selectedTemplate.categories} categories ·{" "}
+                  {selectedTemplate.items} dishes · {selectedTemplate.groups}{" "}
+                  add-on groups · VAT {selectedTemplate.vat_percent}% · service{" "}
+                  {selectedTemplate.service_charge_percent}%
+                </p>
+              </div>
+            ) : null}
           </div>
 
           <div className="rounded-xl border border-stone-200 p-3">

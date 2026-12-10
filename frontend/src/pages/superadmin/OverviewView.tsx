@@ -91,7 +91,8 @@ export function OverviewView({ token }: { token: string }) {
         <Card className="p-4">
           <h2 className="text-sm font-bold text-stone-900">Tenants needing attention</h2>
           <p className="mt-0.5 text-[11px] text-stone-500">
-            Grace-period and cut-off tenants, worst first is a manual review.
+            Grace-period and cut-off tenants. Worst first — each one needs a
+            manual review.
           </p>
           {attention.length === 0 ? (
             <p className="mt-4 rounded-xl bg-emerald-50 px-3 py-3 text-xs text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-200">
