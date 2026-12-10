@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { PasswordInput } from "../../components/ui/PasswordInput";
 import {
   createStaffMember,
   fetchStaffMembers,
+  resetStaffPassword,
   updateStaffMember,
   type Role,
   type StaffMember,
@@ -13,6 +14,7 @@ import {
   Card,
   ErrorNote,
   Field,
+  Modal,
   SectionHeader,
   Spinner,
   Toggle,
@@ -26,6 +28,10 @@ export function TeamView({ token, slug }: { token: string; slug: string }) {
   const [message, setMessage] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
+  const [resetFor, setResetFor] = useState<StaffMember | null>(null);
+  const [newPassword, setNewPassword] = useState("");
+  const [resetBusy, setResetBusy] = useState(false);
+  const [resetError, setResetError] = useState<string | null>(null);
   const [form, setForm] = useState({
     full_name: "",
     email: "",
@@ -74,6 +80,31 @@ export function TeamView({ token, slug }: { token: string; slug: string }) {
       );
     } finally {
       setBusyId(null);
+    }
+  }
+
+  async function submitReset(event: FormEvent) {
+    event.preventDefault();
+    if (!resetFor) return;
+    setResetBusy(true);
+    setResetError(null);
+    try {
+      const updated = await resetStaffPassword(
+        token,
+        resetFor.id,
+        newPassword,
+      );
+      setMessage(`Password reset for ${updated.full_name}. Share it in person.`);
+      setResetFor(null);
+      setNewPassword("");
+    } catch (resetFailure) {
+      setResetError(
+        resetFailure instanceof Error
+          ? resetFailure.message
+          : "The password could not be reset.",
+      );
+    } finally {
+      setResetBusy(false);
     }
   }
 
@@ -228,6 +259,20 @@ export function TeamView({ token, slug }: { token: string; slug: string }) {
               <option value="ADMIN">Admin</option>
             </select>
 
+            {member.role === "STAFF" ? (
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() => {
+                  setResetFor(member);
+                  setNewPassword("");
+                  setResetError(null);
+                }}
+              >
+                Reset password
+              </Button>
+            ) : null}
+
             <Toggle
               checked={member.is_active}
               label={`${member.full_name} active`}
@@ -241,8 +286,54 @@ export function TeamView({ token, slug }: { token: string; slug: string }) {
       <p className="mt-3 text-[11px] text-stone-400">
         Disabling an account takes effect on its next request — tokens are
         re-checked against the database, so a disabled cook cannot keep using an
-        old 15-minute token.
+        old 15-minute token. Staff can change their own password from Profile.
       </p>
+
+      <Modal
+        open={resetFor !== null}
+        onClose={() => setResetFor(null)}
+        title="Reset staff password"
+        subtitle={resetFor?.email}
+        footer={
+          <div className="flex justify-end gap-2">
+            <Button variant="secondary" onClick={() => setResetFor(null)}>
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              form="staff-reset-form"
+              loading={resetBusy}
+              disabled={newPassword.length < 8}
+            >
+              Reset password
+            </Button>
+          </div>
+        }
+      >
+        <form
+          id="staff-reset-form"
+          onSubmit={(event) => void submitReset(event)}
+        >
+          {resetError ? (
+            <div className="mb-3">
+              <ErrorNote message={resetError} />
+            </div>
+          ) : null}
+          <Field
+            label="New password"
+            hint="At least 8 characters. Share it with the staff member in person."
+          >
+            <PasswordInput
+              value={newPassword}
+              onChange={(event) => setNewPassword(event.target.value)}
+              className={inputClass}
+              minLength={8}
+              required
+              autoComplete="new-password"
+            />
+          </Field>
+        </form>
+      </Modal>
     </div>
   );
 }
