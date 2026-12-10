@@ -2,6 +2,7 @@ import { useState, type FormEvent } from "react";
 import { Link, Navigate, useNavigate } from "react-router-dom";
 import { PasswordInput } from "../../components/ui/PasswordInput";
 import { ThemeToggle } from "../../components/ui/ThemeToggle";
+import { DEMO_MODE, SUPERADMIN_DEMO } from "../../lib/demo";
 import { Button, Card, Field, inputClass } from "../staff/ui";
 import { useSuperadminAuth } from "./auth";
 
@@ -18,10 +19,16 @@ export function SuperadminLoginPage() {
 
   async function submit(event: FormEvent) {
     event.preventDefault();
+    await quickSignIn(email, password);
+  }
+
+  async function quickSignIn(targetEmail: string, targetPassword: string) {
     setBusy(true);
     setError(null);
+    setEmail(targetEmail);
+    setPassword(targetPassword);
     try {
-      await signIn(email, password);
+      await signIn(targetEmail, targetPassword);
       navigate("/superadmin", { replace: true });
     } catch (signInError) {
       setError(
@@ -87,6 +94,19 @@ export function SuperadminLoginPage() {
               Sign in to platform
             </Button>
           </form>
+
+          {DEMO_MODE ? (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() =>
+                void quickSignIn(SUPERADMIN_DEMO.email, SUPERADMIN_DEMO.password)
+              }
+              className="mt-3 w-full rounded-xl border border-dashed border-brand-200 bg-brand-50/60 px-3 py-2 text-xs font-semibold text-brand-700 disabled:opacity-60 dark:border-brand-800 dark:bg-brand-900/20 dark:text-brand-300"
+            >
+              Demo superadmin · {SUPERADMIN_DEMO.email}
+            </button>
+          ) : null}
         </Card>
 
         <p className="mt-4 text-center text-[11px] text-stone-400">
