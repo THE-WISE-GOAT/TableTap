@@ -3,6 +3,11 @@
 Modifier groups are restaurant-level and reusable — "Momo Add-ons" is attached
 to every momo, and its price deltas live in one place. Items choose groups by id,
 so editing "Extra Cheese" updates it everywhere at once.
+
+Assignment is always per item. A group never reaches a dish because its
+category uses it. The "Spice Level" group is special only in that
+``spice_customizable`` mirrors it: a dish takes a heat choice when, and only
+when, the admin ticks that group on the dish.
 """
 
 from __future__ import annotations
@@ -33,6 +38,7 @@ from app.api.deps import (
     require_admin,
 )
 from app.core.config import settings
+from app.core.menu_spec import is_spice_group
 from app.db import get_session
 from app.models import (
     MenuCategory,
@@ -360,6 +366,60 @@ async def _resolve_groups(
     return list(groups)
 
 
+async def _tenant_spice_groups(
+    session: AsyncSession, restaurant: Restaurant
+) -> list[ModifierGroup]:
+    groups = (
+        await session.scalars(
+            select(ModifierGroup).where(ModifierGroup.restaurant_id == restaurant.id)
+        )
+    ).all()
+    return [group for group in groups if is_spice_group(group.name)]
+
+
+async def _assign_item_groups(
+    session: AsyncSession,
+    restaurant: Restaurant,
+    item: MenuItem,
+    group_ids: list[uuid.UUID],
+    spice_customizable: bool | None,
+) -> None:
+    """Set one item's groups and keep its spice flag in lockstep.
+
+    ``None`` derives the flag from the groups the admin ticked. ``True`` also
+    attaches the restaurant's spice group when it was omitted. ``False`` removes
+    any spice group, so a burger, drink or dessert cannot keep a heat choice by
+    accident.
+    """
+    groups = await _resolve_groups(session, restaurant, group_ids)
+    if spice_customizable is False:
+        groups = [group for group in groups if not is_spice_group(group.name)]
+    elif spice_customizable is True and not any(
+        is_spice_group(group.name) for group in groups
+    ):
+        candidates = await _tenant_spice_groups(session, restaurant)
+        if not candidates:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=(
+                    'Create a spice group (for example "Spice Level") before '
+                    "marking a dish as spice-customisable"
+                ),
+            )
+        if len(candidates) > 1:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=(
+                    "This restaurant has more than one spice group; tick the "
+                    "one this dish uses"
+                ),
+            )
+        groups.append(candidates[0])
+
+    item.modifier_groups = groups
+    item.spice_customizable = any(is_spice_group(group.name) for group in groups)
+
+
 async def _read_image_upload(file: UploadFile) -> bytes:
     if file.content_type not in ALLOWED_IMAGE_TYPES:
         raise HTTPException(
@@ -577,7 +637,6 @@ async def create_item(
     restaurant = await get_active_restaurant(session, slug)
     assert_same_tenant(ctx, restaurant)
     await _load_category(session, restaurant, payload.category_id)
-    groups = await _resolve_groups(session, restaurant, payload.modifier_group_ids)
 
     item = MenuItem(
         restaurant_id=restaurant.id,
@@ -590,10 +649,18 @@ async def create_item(
         is_available=payload.is_available,
         dietary_tags=payload.dietary_tags,
         allergen_warnings=[w.strip() for w in payload.allergen_warnings if w.strip()],
-        spice_customizable=payload.spice_customizable,
+        spice_customizable=False,
     )
-    item.modifier_groups = groups
     session.add(item)
+    await _assign_item_groups(
+        session,
+        restaurant,
+        item,
+        payload.modifier_group_ids,
+        payload.spice_customizable
+        if "spice_customizable" in payload.model_fields_set
+        else None,
+    )
     await session.commit()
 
     return _item_out(await _load_item(session, restaurant, item.id))
@@ -635,11 +702,14 @@ async def update_item(
             for warning in payload.allergen_warnings
             if warning.strip()
         ]
-    if payload.spice_customizable is not None:
-        item.spice_customizable = payload.spice_customizable
-    if payload.modifier_group_ids is not None:
-        item.modifier_groups = await _resolve_groups(
-            session, restaurant, payload.modifier_group_ids
+    if payload.spice_customizable is not None or payload.modifier_group_ids is not None:
+        group_ids = (
+            payload.modifier_group_ids
+            if payload.modifier_group_ids is not None
+            else [group.id for group in item.modifier_groups]
+        )
+        await _assign_item_groups(
+            session, restaurant, item, group_ids, payload.spice_customizable
         )
 
     await session.commit()
