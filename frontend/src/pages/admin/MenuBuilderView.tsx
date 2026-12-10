@@ -3,6 +3,7 @@ import { formatNpr } from "../../lib/money";
 import {
   createCategory,
   createItem,
+  createModifierGroup,
   deleteCategory,
   deleteItem,
   fetchAdminMenu,
@@ -28,6 +29,8 @@ import {
   Spinner,
   inputClass,
 } from "../staff/ui";
+
+const isSpiceGroup = (name: string) => /spice/i.test(name);
 
 const DIETARY_OPTIONS = [
   { tag: "LACTOSE_FREE", label: "Lactose-free" },
@@ -400,10 +403,25 @@ export function MenuBuilderView({ token, slug }: { token: string; slug: string }
                                   {item.dietary_tags.length} diet
                                 </Badge>
                               ) : null}
-                              {item.modifier_group_ids.length > 0 ? (
-                                <Badge tone="info">
-                                  {item.modifier_group_ids.length} group
-                                  {item.modifier_group_ids.length === 1 ? "" : "s"}
+                              {item.spice_customizable ? (
+                                <Badge tone="warn">Spice</Badge>
+                              ) : null}
+                              {item.modifier_group_ids.slice(0, 2).map((id) => {
+                                const name = menu?.modifier_groups.find(
+                                  (group) => group.id === id,
+                                )?.name;
+                                return name ? (
+                                  <Badge
+                                    key={id}
+                                    tone={isSpiceGroup(name) ? "warn" : "info"}
+                                  >
+                                    {name}
+                                  </Badge>
+                                ) : null;
+                              })}
+                              {item.modifier_group_ids.length > 2 ? (
+                                <Badge tone="neutral">
+                                  +{item.modifier_group_ids.length - 2}
                                 </Badge>
                               ) : null}
                             </div>
@@ -481,12 +499,74 @@ function ItemEditor({
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
+  const [showNewGroup, setShowNewGroup] = useState(false);
+  const [creatingGroup, setCreatingGroup] = useState(false);
+  const [groupError, setGroupError] = useState<string | null>(null);
+  const [newGroup, setNewGroup] = useState({
+    name: "",
+    type: "SINGLE" as "SINGLE" | "MULTI",
+    required: false,
+    max: "",
+  });
 
   const image = mediaUrl(current?.image_url ?? null);
+  const selectedSpiceGroup = form.groupIds.some((id) => {
+    const group = groups.find((entry) => entry.id === id);
+    return group ? isSpiceGroup(group.name) : false;
+  });
 
   function update<K extends keyof FormState>(key: K, value: FormState[K]) {
     setForm((previous) => ({ ...previous, [key]: value }));
     setSaved(false);
+  }
+
+  function toggleGroup(group: AdminGroup) {
+    setForm((previous) => {
+      const checked = previous.groupIds.includes(group.id);
+      const groupIds = checked
+        ? previous.groupIds.filter((id) => id !== group.id)
+        : [...previous.groupIds, group.id];
+      const spice = groupIds.some((id) => {
+        const known = groups.find((entry) => entry.id === id);
+        return known ? isSpiceGroup(known.name) : false;
+      });
+      return { ...previous, groupIds, spice };
+    });
+    setSaved(false);
+  }
+
+  async function createGroupForItem() {
+    if (!newGroup.name.trim()) return;
+    setCreatingGroup(true);
+    setGroupError(null);
+    try {
+      const created = await createModifierGroup(token, slug, {
+        name: newGroup.name.trim(),
+        selection_type: newGroup.type,
+        is_required: newGroup.required,
+        max_selections:
+          newGroup.type === "MULTI" && newGroup.max.trim()
+            ? Number(newGroup.max)
+            : null,
+      });
+      setForm((previous) => ({
+        ...previous,
+        groupIds: [...previous.groupIds, created.id],
+        spice: previous.spice || isSpiceGroup(created.name),
+      }));
+      setNewGroup({ name: "", type: "SINGLE", required: false, max: "" });
+      setShowNewGroup(false);
+      setSaved(false);
+      onChanged();
+    } catch (createError) {
+      setGroupError(
+        createError instanceof Error
+          ? createError.message
+          : "The group could not be created.",
+      );
+    } finally {
+      setCreatingGroup(false);
+    }
   }
 
   async function save() {
@@ -512,7 +592,7 @@ function ItemEditor({
         .split(",")
         .map((entry) => entry.trim())
         .filter(Boolean),
-      spice_customizable: form.spice,
+      spice_customizable: form.spice || selectedSpiceGroup,
       modifier_group_ids: form.groupIds,
     };
 
@@ -698,56 +778,171 @@ function ItemEditor({
             />
             Available for ordering
           </label>
-          <label className="flex items-center gap-2 text-xs font-medium text-stone-700">
-            <input
-              type="checkbox"
-              checked={form.spice}
-              onChange={(event) => update("spice", event.target.checked)}
-              className="h-4 w-4 accent-brand-600"
-            />
-            Spice level customisable
-          </label>
+          {form.spice || selectedSpiceGroup ? (
+            <span className="rounded-full bg-brand-50 px-2.5 py-1 text-[11px] font-semibold text-brand-800">
+              Spice level offered on this dish
+            </span>
+          ) : null}
         </div>
 
-        <div>
-          <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-stone-500">
-            Modifier groups
-          </p>
+        <div className="rounded-xl border border-stone-200 p-3">
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div>
+              <p className="text-[11px] font-semibold uppercase tracking-wide text-stone-500">
+                Modifier groups for this dish
+              </p>
+              <p className="mt-0.5 text-[11px] text-stone-400">
+                Tick only what this dish offers. Spice level appears only when a
+                spice group is ticked.
+              </p>
+            </div>
+            <div className="flex gap-2">
+              {form.groupIds.length > 0 ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setForm((previous) => ({
+                      ...previous,
+                      groupIds: [],
+                      spice: false,
+                    }));
+                    setSaved(false);
+                  }}
+                  className="text-[11px] font-semibold text-stone-500 hover:text-stone-800"
+                >
+                  Clear all
+                </button>
+              ) : null}
+              <button
+                type="button"
+                onClick={() => setShowNewGroup((value) => !value)}
+                className="text-[11px] font-semibold text-brand-700"
+              >
+                {showNewGroup ? "Cancel" : "+ New group"}
+              </button>
+            </div>
+          </div>
+
           {groups.length === 0 ? (
-            <p className="text-[11px] text-stone-400">
-              No groups yet — create them in the Modifiers tab.
+            <p className="mt-2 text-[11px] text-stone-400">
+              No groups yet. Create one here, then add its options in the
+              Modifiers tab.
             </p>
           ) : (
-            <div className="grid gap-1.5 sm:grid-cols-2">
+            <div className="mt-2 grid gap-2 sm:grid-cols-2">
               {groups.map((group) => {
                 const checked = form.groupIds.includes(group.id);
+                const optionNames = group.options
+                  .slice(0, 4)
+                  .map((option) => option.name)
+                  .join(", ");
                 return (
                   <label
                     key={group.id}
-                    className="flex items-center gap-2 rounded-lg border border-stone-200 px-2.5 py-1.5 text-[11px]"
+                    className={`flex cursor-pointer gap-2 rounded-lg border px-2.5 py-2 text-[11px] transition ${
+                      checked
+                        ? "border-brand-500 bg-brand-50/60"
+                        : "border-stone-200 hover:border-stone-300"
+                    }`}
                   >
                     <input
                       type="checkbox"
                       checked={checked}
-                      onChange={() =>
-                        update(
-                          "groupIds",
-                          checked
-                            ? form.groupIds.filter((id) => id !== group.id)
-                            : [...form.groupIds, group.id],
-                        )
-                      }
-                      className="h-3.5 w-3.5 accent-brand-600"
+                      onChange={() => toggleGroup(group)}
+                      className="mt-0.5 h-3.5 w-3.5 shrink-0 accent-brand-600"
                     />
-                    <span className="truncate">{group.name}</span>
-                    <span className="ml-auto text-[10px] text-stone-400">
-                      {group.options.length}
+                    <span className="min-w-0 flex-1">
+                      <span className="flex flex-wrap items-center gap-1">
+                        <span className="truncate font-semibold text-stone-800">
+                          {group.name}
+                        </span>
+                        <Badge tone={isSpiceGroup(group.name) ? "warn" : "neutral"}>
+                          {group.selection_type === "SINGLE" ? "One" : "Multi"}
+                        </Badge>
+                        {group.is_required ? <Badge tone="info">Required</Badge> : null}
+                        {group.max_selections ? (
+                          <Badge tone="neutral">max {group.max_selections}</Badge>
+                        ) : null}
+                      </span>
+                      <span className="mt-0.5 block truncate text-[10px] text-stone-400">
+                        {optionNames || "No options yet"}
+                        {group.options.length > 4
+                          ? ` +${group.options.length - 4} more`
+                          : ""}
+                      </span>
                     </span>
                   </label>
                 );
               })}
             </div>
           )}
+
+          {showNewGroup ? (
+            <div className="mt-2 space-y-2 rounded-lg border border-dashed border-stone-300 p-2.5">
+              <div className="grid gap-2 sm:grid-cols-[1.4fr_1fr_auto]">
+                <input
+                  value={newGroup.name}
+                  onChange={(event) =>
+                    setNewGroup((current) => ({ ...current, name: event.target.value }))
+                  }
+                  placeholder="Group name, e.g. Spice Level"
+                  className={inputClass}
+                />
+                <select
+                  value={newGroup.type}
+                  onChange={(event) =>
+                    setNewGroup((current) => ({
+                      ...current,
+                      type: event.target.value as "SINGLE" | "MULTI",
+                    }))
+                  }
+                  className={inputClass}
+                >
+                  <option value="MULTI">Multiple (checkboxes)</option>
+                  <option value="SINGLE">Single (radio)</option>
+                </select>
+                <Button
+                  size="sm"
+                  loading={creatingGroup}
+                  onClick={() => void createGroupForItem()}
+                  disabled={!newGroup.name.trim()}
+                >
+                  Create
+                </Button>
+              </div>
+              <div className="flex items-center gap-3">
+                <label className="flex items-center gap-1.5 text-[11px] font-medium text-stone-700">
+                  <input
+                    type="checkbox"
+                    checked={newGroup.required}
+                    onChange={(event) =>
+                      setNewGroup((current) => ({
+                        ...current,
+                        required: event.target.checked,
+                      }))
+                    }
+                    className="h-3.5 w-3.5 accent-brand-600"
+                  />
+                  Required
+                </label>
+                <label className="flex items-center gap-1.5 text-[11px] font-medium text-stone-700">
+                  Max choices
+                  <input
+                    value={newGroup.max}
+                    onChange={(event) =>
+                      setNewGroup((current) => ({ ...current, max: event.target.value }))
+                    }
+                    inputMode="numeric"
+                    placeholder="Any"
+                    className="w-16 rounded-lg border border-stone-200 px-2 py-1 text-xs"
+                  />
+                </label>
+              </div>
+              {groupError ? (
+                <p className="text-[10px] font-medium text-red-700">{groupError}</p>
+              ) : null}
+            </div>
+          ) : null}
         </div>
 
         <div className="rounded-xl border border-stone-200 p-3">
