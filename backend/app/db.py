@@ -24,6 +24,8 @@ engine = create_async_engine(
     pool_pre_ping=True,
     pool_size=settings.db_pool_size,
     max_overflow=settings.db_max_overflow,
+    # Managed PostgreSQL (Azure) refuses plaintext connections.
+    connect_args={"ssl": True} if settings.db_ssl else {},
 )
 
 SessionLocal = async_sessionmaker(
