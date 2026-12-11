@@ -34,9 +34,11 @@ from sqlalchemy import func, select
 from app.core.config import settings
 from app.core.money import quantize_npr
 from app.core.security import hash_password
+from app.core.starter_templates import STARTER_TEMPLATES
 from app.core.subscriptions import ensure_plans, new_period, sync_status
 from app.db import SessionLocal, engine
 from app.models import Restaurant, SaasSubscription, User, UserRole
+from app.services.provisioning import provision_starter_pack
 
 SLUG_PATTERN = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 MIN_PASSWORD_LENGTH = 10
@@ -65,9 +67,19 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--admin-name", default="Owner", help="owner display name")
     parser.add_argument("--address", default=None)
     parser.add_argument("--phone", default=None)
-    parser.add_argument("--vat", default="13", help="VAT percent (default 13)")
     parser.add_argument(
-        "--service-charge", default="0", help="service charge percent (default 0)"
+        "--vat", default=None, help="VAT percent (default 13, or the template's)"
+    )
+    parser.add_argument(
+        "--service-charge",
+        default=None,
+        help="service charge percent (default 0, or the template's)",
+    )
+    parser.add_argument(
+        "--template",
+        default=None,
+        choices=[template.code for template in STARTER_TEMPLATES],
+        help="starter pack: tables, menu, add-ons and branding",
     )
     parser.add_argument(
         "--plan-code",
@@ -93,8 +105,12 @@ async def create(args: argparse.Namespace) -> int:
     if len(password) < MIN_PASSWORD_LENGTH:
         raise SystemExit(f"--admin-password must be at least {MIN_PASSWORD_LENGTH} characters")
 
-    vat = _percent(args.vat, "--vat")
-    service = _percent(args.service_charge, "--service-charge")
+    vat = _percent(args.vat, "--vat") if args.vat is not None else None
+    service = (
+        _percent(args.service_charge, "--service-charge")
+        if args.service_charge is not None
+        else None
+    )
 
     async with SessionLocal() as session:
         if await session.scalar(select(Restaurant.id).where(Restaurant.slug == slug)):
@@ -116,12 +132,21 @@ async def create(args: argparse.Namespace) -> int:
             slug=slug,
             address=args.address,
             phone=args.phone,
-            vat_percent=vat,
-            service_charge_percent=service,
             is_active=True,
+            **({"vat_percent": vat} if vat is not None else {}),
+            **({"service_charge_percent": service} if service is not None else {}),
         )
         session.add(restaurant)
         await session.flush()
+
+        summary = await provision_starter_pack(
+            session, restaurant, getattr(args, "template", None)
+        )
+        # An explicit CLI value beats the template default.
+        if vat is not None:
+            restaurant.vat_percent = vat
+        if service is not None:
+            restaurant.service_charge_percent = service
 
         owner = User(
             restaurant_id=restaurant.id,
@@ -156,6 +181,14 @@ async def create(args: argparse.Namespace) -> int:
             f"Plan:  {plan.code} ({plan.name}, NPR {plan.price_npr}) "
             f"until {subscription.ends_at:%Y-%m-%d}"
         )
+        if summary is not None:
+            print(
+                f"Pack:  {summary.template} — {summary.tables} tables/counter, "
+                f"{summary.categories} categories, {summary.items} dishes, "
+                f"{summary.groups} add-on groups"
+            )
+        else:
+            print("Pack:  none (empty menu — add dishes in Admin → Menu)")
         print(f"Staff:  {base}/staff/{restaurant.slug}")
         print(f"Admin:  {base}/admin/{restaurant.slug}")
     return 0
