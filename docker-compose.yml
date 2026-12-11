@@ -88,6 +88,10 @@ services:
       # Dev-server proxy target (the container's point of view).
       VITE_PROXY_TARGET: http://backend:8000
       VITE_APP_NAME: ${VITE_APP_NAME:-TableTap}
+      VITE_PLATFORM_DOMAIN: ${VITE_PLATFORM_DOMAIN:-anupguragain.com.np}
+      # "true" shows one-tap demo logins in a production build. The dev server
+      # always shows them; leave this empty for a real deployment.
+      VITE_DEMO_MODE: ${VITE_DEMO_MODE:-}
     command: npm run dev -- --host 0.0.0.0 --port 5173
     volumes:
       - ./frontend:/app

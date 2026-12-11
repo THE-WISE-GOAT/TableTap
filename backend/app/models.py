@@ -179,6 +179,20 @@ class Restaurant(TimestampMixin, Base):
     service_charge_percent: Mapped[Decimal] = mapped_column(
         Numeric(5, 2), default=Decimal("0.00"), server_default=text("0.00"), nullable=False
     )
+    # Starter-pack branding. The customer app can theme itself from these; the
+    # receipt header/footer are printed on staff screens and exports.
+    primary_color: Mapped[str] = mapped_column(
+        String(9), default="#c2410c", server_default=text("'#c2410c'"), nullable=False
+    )
+    accent_color: Mapped[str] = mapped_column(
+        String(9), default="#0f766e", server_default=text("'#0f766e'"), nullable=False
+    )
+    # A URL once the owner uploads a logo; NULL renders a monogram placeholder.
+    logo_url: Mapped[str | None] = mapped_column(String(500))
+    receipt_header: Mapped[str | None] = mapped_column(String(160))
+    receipt_footer: Mapped[str | None] = mapped_column(String(240))
+    # Which starter pack provisioned the menu, e.g. "fast-food".
+    starter_template: Mapped[str | None] = mapped_column(String(32))
     # Per-tenant gateway credentials. ``*_secret_key`` values are write-only
     # through the API (``*_set`` booleans are returned, never the value). They
     # are plain text at rest today and must be wrapped with a KMS before a
@@ -229,6 +243,8 @@ class User(TimestampMixin, Base):
     )
     full_name: Mapped[str] = mapped_column(String(120), nullable=False)
     email: Mapped[str] = mapped_column(String(255), nullable=False)
+    # Optional profile picture under /uploads; NULL renders a monogram.
+    avatar_url: Mapped[str | None] = mapped_column(String(500))
     hashed_password: Mapped[str] = mapped_column(String(255), nullable=False)
     role: Mapped[UserRole] = mapped_column(
         _enum(UserRole, "user_role"), default=UserRole.STAFF, nullable=False
@@ -273,6 +289,11 @@ class RestaurantTable(TimestampMixin, Base):
     )
     is_active: Mapped[bool] = mapped_column(
         Boolean, default=True, server_default=text("true"), nullable=False
+    )
+    # The takeaway counter is a table row so it appears in the table/QR list,
+    # but its QR opens the takeaway menu instead of a dine-in session.
+    is_takeaway: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=text("false"), nullable=False
     )
 
     restaurant: Mapped[Restaurant] = relationship(back_populates="tables")
@@ -763,6 +784,7 @@ class PlatformAdmin(Base):
     )
     email: Mapped[str] = mapped_column(String(255), nullable=False)
     full_name: Mapped[str] = mapped_column(String(120), nullable=False)
+    avatar_url: Mapped[str | None] = mapped_column(String(500))
     password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
     is_active: Mapped[bool] = mapped_column(
         Boolean, default=True, server_default=text("true"), nullable=False

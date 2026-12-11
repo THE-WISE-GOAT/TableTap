@@ -1,4 +1,4 @@
-"""Staff authentication.
+"""Staff authentication and the signed-in user's own profile.
 
 One login endpoint: email + password. A staff email is globally unique and
 belongs to exactly one restaurant (``uq_users_email``), so sign-in needs no
@@ -6,23 +6,33 @@ tenant selector. ``restaurant_slug`` is still accepted from older clients but
 only narrows the lookup; a mismatch fails like any other bad credential. The
 token carries ``sub``, ``restaurant_id``, ``role`` and ``scope=staff``; guards
 re-validate all of them against the database on every request.
+
+Profile routes only ever touch ``ctx.user``: a cook cannot edit another cook,
+and a display name or picture cannot change a role or a tenant.
 """
 
 from __future__ import annotations
 
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
+from starlette.concurrency import run_in_threadpool
 
 from app.api.deps import AuthContext, require_staff
-from app.core.security import create_access_token, verify_password
+from app.api.upload_utils import read_image_upload
+from app.core.security import (
+    create_access_token,
+    hash_password,
+    verify_password,
+)
 from app.db import get_session
 from app.models import Restaurant, User
 from app.schemas import RestaurantOut
+from app.services.images import ImageError, process_avatar
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
@@ -50,6 +60,7 @@ class StaffUserOut(BaseModel):
     full_name: str
     email: str
     role: str
+    avatar_url: str | None = None
 
 
 class LoginOut(BaseModel):
@@ -60,9 +71,30 @@ class LoginOut(BaseModel):
     restaurant: RestaurantOut
 
 
+class ProfileNameIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    full_name: str = Field(min_length=1, max_length=120)
+
+
+class PasswordChangeIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    current_password: str = Field(min_length=1, max_length=128)
+    new_password: str = Field(min_length=8, max_length=128)
+
+
+class MessageOut(BaseModel):
+    message: str
+
+
 def _user_out(user: User) -> StaffUserOut:
     return StaffUserOut(
-        id=user.id, full_name=user.full_name, email=user.email, role=user.role.value
+        id=user.id,
+        full_name=user.full_name,
+        email=user.email,
+        role=user.role.value,
+        avatar_url=user.avatar_url,
     )
 
 
@@ -113,3 +145,85 @@ async def login(
 async def me(ctx: AuthContext = Depends(require_staff)) -> StaffUserOut:
     """Confirm which staff member and tenant the bearer token resolves to."""
     return _user_out(ctx.user)
+
+
+@router.patch("/me", response_model=StaffUserOut)
+async def update_my_name(
+    payload: ProfileNameIn,
+    ctx: AuthContext = Depends(require_staff),
+    session: AsyncSession = Depends(get_session),
+) -> StaffUserOut:
+    user = await session.get(User, ctx.user.id)
+    if user is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED, detail="Not authenticated"
+        )
+    user.full_name = payload.full_name.strip()
+    await session.commit()
+    await session.refresh(user)
+    return _user_out(user)
+
+
+@router.post("/me/password", response_model=MessageOut)
+async def change_my_password(
+    payload: PasswordChangeIn,
+    ctx: AuthContext = Depends(require_staff),
+    session: AsyncSession = Depends(get_session),
+) -> MessageOut:
+    user = await session.get(User, ctx.user.id)
+    if user is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED, detail="Not authenticated"
+        )
+    if not verify_password(payload.current_password, user.hashed_password):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="The current password is incorrect",
+        )
+    if payload.current_password == payload.new_password:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Choose a password that is different from the current one",
+        )
+    user.hashed_password = hash_password(payload.new_password)
+    await session.commit()
+    return MessageOut(message="Password changed.")
+
+
+@router.post("/me/avatar", response_model=StaffUserOut)
+async def upload_my_avatar(
+    file: UploadFile = File(...),
+    ctx: AuthContext = Depends(require_staff),
+    session: AsyncSession = Depends(get_session),
+) -> StaffUserOut:
+    """Store a 256 px WebP under the persistent uploads volume."""
+    data = await read_image_upload(file)
+    try:
+        url = await run_in_threadpool(
+            process_avatar,
+            data=data,
+            content_type=file.content_type,
+            owner_id=ctx.user.id,
+        )
+    except ImageError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)
+        ) from exc
+    except OSError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=(
+                "The profile picture could not be saved. Ask an administrator "
+                "to check that the uploads folder is writable."
+            ),
+        ) from exc
+
+    user = await session.get(User, ctx.user.id)
+    if user is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED, detail="Not authenticated"
+        )
+    user.avatar_url = url
+    await session.commit()
+    await session.refresh(user)
+    return _user_out(user)
