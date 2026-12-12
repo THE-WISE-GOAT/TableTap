@@ -6,6 +6,7 @@ import {
   type KdsLine,
   type KdsOrder,
 } from "./staffApi";
+import { formatNpr } from "../../lib/money";
 import {
   Badge,
   Button,
@@ -210,11 +211,15 @@ export function KdsView({ token, slug }: { token: string; slug: string }) {
     };
   }, [slug, token, load]);
 
-  async function setStatus(order: KdsOrder, status: string) {
+  async function setStatus(
+    order: KdsOrder,
+    status: string,
+    options?: { collectPayment?: boolean },
+  ) {
     setBusyId(order.id);
     setError(null);
     try {
-      await updateOrderStatus(token, order.id, status);
+      await updateOrderStatus(token, order.id, status, options);
       setOrders((previous) =>
         previous.map((entry) =>
           entry.id === order.id
@@ -357,6 +362,11 @@ export function KdsView({ token, slug }: { token: string; slug: string }) {
             ),
           );
           const itemCount = order.lines.reduce((sum, line) => sum + line.quantity, 0);
+          const isTakeaway = order.mode === "takeaway";
+          const paid = order.payment_status === "PAID";
+          const paymentPending = order.payment_status === "PENDING";
+          const amountDue = formatNpr(order.amount_due_npr);
+          const serveNow = next?.status === "SERVED";
 
           return (
             <Card
@@ -385,6 +395,32 @@ export function KdsView({ token, slug }: { token: string; slug: string }) {
                       {order.mode === "takeaway" ? "Pickup counter" : `Table ${order.table_number}`}
                     </p>
                   )}
+                  {isTakeaway ? (
+                    <div className="mt-1.5 space-y-1">
+                      <p className="text-[11px] font-semibold text-stone-700">
+                        {order.customer_name ?? "Walk-in"}
+                        {order.customer_phone ? ` · ${order.customer_phone}` : ""}
+                      </p>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Badge
+                          tone={
+                            paid ? "success" : paymentPending ? "info" : "warn"
+                          }
+                        >
+                          {paid
+                            ? `Paid${order.payment_method ? ` · ${order.payment_method === "CASH_COUNTER" ? "Cash" : order.payment_method === "ESEWA" ? "eSewa" : order.payment_method === "KHALTI" ? "Khalti" : order.payment_method}` : ""}`
+                            : paymentPending
+                              ? "Payment pending"
+                              : "Unpaid"}
+                        </Badge>
+                        <span className="text-[11px] font-bold text-stone-800">
+                          {paid || paymentPending
+                            ? `Total ${formatNpr(order.grand_total_npr)}`
+                            : `Collect ${amountDue}`}
+                        </span>
+                      </div>
+                    </div>
+                  ) : null}
                 </div>
                 <Badge tone={STATUS_TONE[order.status] ?? "neutral"}>
                   {order.status}
@@ -450,9 +486,28 @@ export function KdsView({ token, slug }: { token: string; slug: string }) {
                     variant={order.status === "READY" ? "success" : "primary"}
                     className="flex-1"
                     loading={busyId === order.id}
-                    onClick={() => void setStatus(order, next.status)}
+                    disabled={serveNow && isTakeaway && paymentPending}
+                    onClick={() => {
+                      if (serveNow && isTakeaway && paymentPending) return;
+                      if (serveNow && isTakeaway && !paid) {
+                        if (
+                          !window.confirm(
+                            `Collect ${amountDue} in cash for takeaway #${order.order_number}?`,
+                          )
+                        ) {
+                          return;
+                        }
+                        void setStatus(order, "SERVED", { collectPayment: true });
+                        return;
+                      }
+                      void setStatus(order, next.status);
+                    }}
                   >
-                    {next.label}
+                    {serveNow && isTakeaway && paymentPending
+                      ? "Payment pending — settle in Bills"
+                      : serveNow && isTakeaway && !paid
+                        ? `Collect ${amountDue} & serve`
+                        : next.label}
                   </Button>
                 ) : null}
                 <Button
