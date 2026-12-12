@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   createBill,
   fetchSessionTracker,
@@ -80,8 +80,37 @@ export function SessionDrawer({ open, onClose, sessionId, lang }: SessionDrawerP
   const [busy, setBusy] = useState<"esewa" | "khalti" | "counter" | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const completedRef = useRef(false);
+  const closeRef = useRef(onClose);
 
   const t = (key: StringKey) => translate(lang, key);
+
+  useEffect(() => {
+    completedRef.current = false;
+  }, [sessionId]);
+
+  useEffect(() => {
+    closeRef.current = onClose;
+  }, [onClose]);
+
+  // A served takeaway is finished. Clear the stored session so the pickup does
+  // not stay "active" in the banner or the bottom bar, then close politely.
+  useEffect(() => {
+    if (!tracker || tracker.mode !== "takeaway") return;
+    const finished =
+      tracker.orders.length > 0 &&
+      tracker.orders.every(
+        (order) => order.status === "SERVED" || order.status === "CANCELLED",
+      );
+    if (!finished) return;
+
+    useSessionStore.getState().clear();
+    if (completedRef.current) return;
+    completedRef.current = true;
+    setNotice(translate(lang, "orderComplete"));
+    const timer = window.setTimeout(() => closeRef.current(), 2600);
+    return () => window.clearTimeout(timer);
+  }, [tracker, lang]);
 
   const load = useCallback(
     async (quiet = false) => {
