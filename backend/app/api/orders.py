@@ -19,7 +19,7 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import func, Integer, cast, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -36,15 +36,26 @@ from app.api.deps import (
     require_unexpired_tenant_mutation,
 )
 from app.core.money import quantize_npr
-from app.core.pricing import PricingError, price_line
+from app.core.phone import normalize_nepali_mobile
+from app.core.pricing import (
+    PricingError,
+    compute_bill_totals,
+    price_line,
+    snapshot_total,
+)
 from app.core.realtime import broker, format_sse
 from app.db import SessionLocal, get_session
 from app.models import (
+    Bill,
     MenuItem,
     ModifierGroup,
     Order,
     OrderItem,
     OrderStatus,
+    Payment,
+    PaymentMethod,
+    PaymentStatus,
+    Restaurant,
     RestaurantTable,
     SessionStatus,
     TableSession,
@@ -87,6 +98,26 @@ class OrderCreateIn(BaseModel):
     )
     items: list[OrderItemIn] = Field(min_length=1, max_length=50)
 
+    @model_validator(mode="after")
+    def _require_takeaway_contact(self) -> "OrderCreateIn":
+        """Takeaway needs a real name and a reachable Nepali mobile number."""
+        self.customer_name = (self.customer_name or "").strip() or None
+        self.customer_phone = (self.customer_phone or "").strip() or None
+        if self.mode != "takeaway":
+            return self
+
+        if not self.customer_name or len(self.customer_name) < 2:
+            raise ValueError(
+                "A customer name is required for takeaway orders"
+            )
+        phone = normalize_nepali_mobile(self.customer_phone)
+        if phone is None:
+            raise ValueError(
+                "Enter a valid Nepali mobile number (10 digits, e.g. 9812345678)"
+            )
+        self.customer_phone = phone
+        return self
+
 
 class OrderItemOut(BaseModel):
     id: uuid.UUID
@@ -112,6 +143,9 @@ class StatusUpdateIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     status: OrderStatus
+    # Serving a takeaway that has not paid yet records the cash the counter
+    # took in the same transaction. Without it the server refuses to serve.
+    collect_payment: bool = False
 
 
 # ---------------------------------------------------------------------------
@@ -190,6 +224,125 @@ async def _next_order_number(session: AsyncSession, restaurant_id: uuid.UUID) ->
         ).where(Order.restaurant_id == restaurant_id)
     )
     return f"{int(highest or 0) + 1:04d}"
+
+
+async def _collect_takeaway_cash(
+    session: AsyncSession,
+    order: Order,
+    restaurant: Restaurant,
+    *,
+    collected_by: uuid.UUID,
+) -> Bill:
+    """Create or reuse the session bill and record a counter cash payment.
+
+    Used when staff serve an unpaid takeaway: the amount the guest pays at
+    pickup is the same server-computed total the bill would show. A gateway
+    payment still in flight is never overwritten.
+    """
+    bill = await session.scalar(
+        select(Bill)
+        .where(
+            Bill.session_id == order.session_id,
+            Bill.restaurant_id == order.restaurant_id,
+        )
+        .options(selectinload(Bill.payments))
+        .with_for_update()
+    )
+    if bill is not None and bill.status is PaymentStatus.COMPLETED:
+        return bill
+    if bill is not None and bill.status is PaymentStatus.PENDING:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                "An online payment is still pending for this takeaway. "
+                "Wait for it to finish or settle it in Bills before serving."
+            ),
+        )
+
+    session_orders = (
+        await session.scalars(
+            select(Order)
+            .where(
+                Order.session_id == order.session_id,
+                Order.restaurant_id == order.restaurant_id,
+                Order.status != OrderStatus.CANCELLED,
+            )
+            .options(selectinload(Order.items))
+        )
+    ).unique().all()
+    subtotal = sum(
+        (
+            snapshot_total(item.item_snapshot or {})
+            for entry in session_orders
+            for item in entry.items
+        ),
+        Decimal("0.00"),
+    )
+    if subtotal <= 0:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="This order has no billable items to collect",
+        )
+
+    vat_percent = (
+        bill.vat_percent
+        if bill is not None and bill.vat_percent is not None
+        else restaurant.vat_percent
+    )
+    service_charge_percent = (
+        bill.service_charge_percent
+        if bill is not None and bill.service_charge_percent is not None
+        else restaurant.service_charge_percent
+    )
+    totals = compute_bill_totals(
+        subtotal,
+        vat_percent=vat_percent,
+        service_charge_percent=service_charge_percent,
+    )
+
+    now = datetime.now(UTC)
+    if bill is None:
+        bill = Bill(
+            restaurant_id=restaurant.id,
+            session_id=order.session_id,
+            subtotal_npr=totals.subtotal,
+            discount_npr=totals.discount,
+            service_charge_npr=totals.service_charge,
+            vat_npr=totals.vat,
+            grand_total_npr=totals.grand_total,
+            vat_percent=vat_percent,
+            service_charge_percent=service_charge_percent,
+            status=PaymentStatus.UNPAID,
+        )
+        session.add(bill)
+        await session.flush()
+    else:
+        bill.subtotal_npr = totals.subtotal
+        bill.discount_npr = totals.discount
+        bill.service_charge_npr = totals.service_charge
+        bill.vat_npr = totals.vat
+        bill.grand_total_npr = totals.grand_total
+        bill.vat_percent = vat_percent
+        bill.service_charge_percent = service_charge_percent
+
+    session.add(
+        Payment(
+            restaurant_id=restaurant.id,
+            bill_id=bill.id,
+            method=PaymentMethod.CASH_COUNTER,
+            amount_npr=totals.grand_total,
+            status=PaymentStatus.COMPLETED,
+            verified_at=now,
+            raw_response={"recorded_by_user_id": str(collected_by)},
+        )
+    )
+    bill.status = PaymentStatus.COMPLETED
+    bill.payment_method = PaymentMethod.CASH_COUNTER
+    bill.gateway_ref = None
+    bill.paid_at = now
+    if order.session is not None:
+        order.session.status = SessionStatus.PAID
+    return bill
 
 
 async def _active_session(
@@ -285,6 +438,7 @@ async def create_order(
                 RestaurantTable.restaurant_id == restaurant.id,
                 RestaurantTable.qr_token == token,
                 RestaurantTable.is_active.is_(True),
+                RestaurantTable.is_takeaway.is_(False),
             )
         )
         if table is None:
@@ -447,6 +601,38 @@ async def update_order_status(
                     f"{payload.status.value}"
                 ),
             )
+
+        # A takeaway is handed over only after it is paid. Online payment is
+        # already settled; otherwise the counter collects the bill amount now.
+        if payload.status is OrderStatus.SERVED and order.session.table_id is None:
+            bill = await session.scalar(
+                select(Bill).where(
+                    Bill.session_id == order.session_id,
+                    Bill.restaurant_id == order.restaurant_id,
+                )
+            )
+            paid = bill is not None and bill.status is PaymentStatus.COMPLETED
+            if not paid:
+                if not payload.collect_payment:
+                    raise HTTPException(
+                        status_code=status.HTTP_409_CONFLICT,
+                        detail=(
+                            "Collect payment for this takeaway before marking "
+                            "it served"
+                        ),
+                    )
+                restaurant = await session.get(
+                    Restaurant, order.restaurant_id
+                )
+                if restaurant is None or not restaurant.is_active:
+                    raise HTTPException(
+                        status_code=status.HTTP_404_NOT_FOUND,
+                        detail="Restaurant not found",
+                    )
+                await _collect_takeaway_cash(
+                    session, order, restaurant, collected_by=ctx.user.id
+                )
+
         order.status = payload.status
         await session.commit()
 

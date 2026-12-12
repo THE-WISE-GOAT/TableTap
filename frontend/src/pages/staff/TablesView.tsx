@@ -208,17 +208,38 @@ export function TablesView({
 
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
         {tables.map((table) => (
-          <Card key={table.id} className="flex flex-col p-4">
+          <Card
+            key={table.id}
+            className={`flex flex-col p-4 ${
+              table.is_takeaway
+                ? "border-accent-600/30 bg-gradient-to-br from-accent-600/[0.04] to-transparent"
+                : ""
+            }`}
+          >
             <div className="flex items-start justify-between gap-2">
               <div>
-                <p className="text-2xl font-black leading-none">{table.table_number}</p>
+                <p className="flex items-center gap-1.5 text-2xl font-black leading-none">
+                  {table.is_takeaway ? (
+                    <>
+                      <svg viewBox="0 0 20 20" className="h-5 w-5 text-accent-600" fill="none" aria-hidden="true">
+                        <path d="M4 7h12l-1.2 9H5.2L4 7Zm2.2 0V5.2a3.8 3.8 0 1 1 7.6 0V7" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+                      </svg>
+                      TA
+                    </>
+                  ) : (
+                    table.table_number
+                  )}
+                </p>
                 <p className="mt-1 text-xs text-stone-500">
                   {table.label ?? `Table ${table.table_number}`}
                 </p>
               </div>
-              <Badge tone={table.is_active ? "success" : "neutral"}>
-                {table.is_active ? "Active" : "Out of service"}
-              </Badge>
+              <div className="flex flex-col items-end gap-1">
+                <Badge tone={table.is_active ? "success" : "neutral"}>
+                  {table.is_active ? "Active" : "Out of service"}
+                </Badge>
+                {table.is_takeaway ? <Badge tone="info">Takeaway</Badge> : null}
+              </div>
             </div>
 
             <p className="mt-3 truncate rounded-lg bg-stone-50 px-2 py-1 font-mono text-[10px] text-stone-500">
@@ -260,7 +281,11 @@ export function TablesView({
       <Modal
         open={Boolean(qrTarget)}
         onClose={() => setQrTarget(null)}
-        title={`QR card · table ${qrTarget?.table_number ?? ""}`}
+        title={
+          qrTarget?.is_takeaway
+            ? "QR card · takeaway counter"
+            : `QR card · table ${qrTarget?.table_number ?? ""}`
+        }
         subtitle="Print at 90 × 120 mm, or download the vector for a print shop."
         footer={
           <div className="flex flex-wrap items-center justify-end gap-2">

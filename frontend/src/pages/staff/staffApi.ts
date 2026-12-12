@@ -9,6 +9,7 @@ export type StaffUser = {
   full_name: string;
   email: string;
   role: Role;
+  avatar_url?: string | null;
 };
 
 export type LoginResponse = {
@@ -25,6 +26,9 @@ export type LoginResponse = {
     currency: string;
     vat_percent: string;
     service_charge_percent: string;
+    primary_color?: string;
+    accent_color?: string;
+    logo_url?: string | null;
     is_active: boolean;
   };
 };
@@ -50,6 +54,13 @@ export type KdsOrder = {
   table_label: string | null;
   session_id: string;
   notes: string | null;
+  customer_name: string | null;
+  customer_phone: string | null;
+  /** PAID / PENDING / UNPAID / FAILED, from the session bill. */
+  payment_status: "PAID" | "PENDING" | "UNPAID" | "FAILED";
+  payment_method: string | null;
+  grand_total_npr: string;
+  amount_due_npr: string;
   created_at: string;
   updated_at: string;
   lines: KdsLine[];
@@ -89,6 +100,7 @@ export type RestaurantTable = {
   table_number: string;
   label: string | null;
   is_active: boolean;
+  is_takeaway?: boolean;
   qr_token: string;
   customer_url: string;
 };
@@ -157,6 +169,11 @@ export type RestaurantSettings = {
   currency: string;
   vat_percent: string;
   service_charge_percent: string;
+  primary_color: string;
+  accent_color: string;
+  logo_url: string | null;
+  receipt_header: string | null;
+  receipt_footer: string | null;
   esewa_product_code: string | null;
   esewa_secret_key_set: boolean;
   khalti_secret_key_set: boolean;
@@ -328,6 +345,7 @@ const enc = encodeURIComponent;
 export function mediaUrl(url: string | null): string | null {
   if (!url) return null;
   if (/^https?:\/\//i.test(url) || url.startsWith("data:")) return url;
+  if (url.startsWith("/assets/")) return url;
   return `${API_BASE_URL}${url}`;
 }
 
@@ -345,6 +363,39 @@ export function login(
   });
 }
 
+export function updateMyProfile(
+  token: string,
+  fullName: string,
+): Promise<StaffUser> {
+  return send("/api/auth/me", token, {
+    method: "PATCH",
+    body: JSON.stringify({ full_name: fullName }),
+  });
+}
+
+export function changeMyPassword(
+  token: string,
+  currentPassword: string,
+  newPassword: string,
+): Promise<{ message: string }> {
+  return send("/api/auth/me/password", token, {
+    method: "POST",
+    body: JSON.stringify({
+      current_password: currentPassword,
+      new_password: newPassword,
+    }),
+  });
+}
+
+export function uploadMyAvatar(
+  token: string,
+  file: File,
+): Promise<StaffUser> {
+  const body = new FormData();
+  body.append("file", file);
+  return send("/api/auth/me/avatar", token, { method: "POST", body });
+}
+
 // ---------------------------------------------------------------------------
 // Staff floor
 // ---------------------------------------------------------------------------
@@ -359,10 +410,14 @@ export function updateOrderStatus(
   token: string,
   orderId: string,
   status: string,
+  options?: { collectPayment?: boolean },
 ): Promise<unknown> {
   return send(`/api/staff/orders/${enc(orderId)}/status`, token, {
     method: "PATCH",
-    body: JSON.stringify({ status }),
+    body: JSON.stringify({
+      status,
+      collect_payment: options?.collectPayment ?? false,
+    }),
   });
 }
 
@@ -654,6 +709,17 @@ export function updateStaffMember(
   });
 }
 
+export function resetStaffPassword(
+  token: string,
+  userId: string,
+  newPassword: string,
+): Promise<StaffMember> {
+  return send(`/api/admin/staff/${enc(userId)}/password`, token, {
+    method: "POST",
+    body: JSON.stringify({ new_password: newPassword }),
+  });
+}
+
 export function fetchSettings(
   token: string,
   slug: string,
@@ -667,6 +733,11 @@ export function updateSettings(
   payload: {
     vat_percent?: string;
     service_charge_percent?: string;
+    primary_color?: string;
+    accent_color?: string;
+    logo_url?: string;
+    receipt_header?: string;
+    receipt_footer?: string;
     esewa_product_code?: string;
     esewa_secret_key?: string;
     khalti_secret_key?: string;

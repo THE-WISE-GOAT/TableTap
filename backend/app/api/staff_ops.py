@@ -25,6 +25,7 @@ from app.api.deps import (
     require_staff,
 )
 from app.core.money import quantize_npr
+from app.core.pricing import compute_bill_totals
 from app.db import get_session
 from app.models import (
     Bill,
@@ -32,6 +33,7 @@ from app.models import (
     Order,
     OrderStatus,
     PaymentStatus,
+    Restaurant,
     TableSession,
 )
 
@@ -75,6 +77,15 @@ class KdsOrderOut(BaseModel):
     table_label: str | None
     session_id: uuid.UUID
     notes: str | None
+    # Takeaway pickup contact. Null for dine-in orders.
+    customer_name: str | None = None
+    customer_phone: str | None = None
+    # PAID / PENDING / UNPAID / FAILED, so the pass can say "paid online"
+    # or "collect Rs X" without opening another screen.
+    payment_status: str
+    payment_method: str | None = None
+    grand_total_npr: Decimal
+    amount_due_npr: Decimal
     created_at: datetime
     updated_at: datetime
     lines: list[KdsLineOut]
@@ -129,7 +140,7 @@ class StockItemOut(BaseModel):
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
-def _kds_order(order: Order) -> KdsOrderOut:
+def _kds_order(order: Order, restaurant: Restaurant) -> KdsOrderOut:
     dining_session = order.session
     table = dining_session.table if dining_session else None
     lines: list[KdsLineOut] = []
@@ -157,15 +168,41 @@ def _kds_order(order: Order) -> KdsOrderOut:
             )
         )
 
+    bill = dining_session.bill if dining_session else None
+    if bill is not None:
+        grand_total = quantize_npr(bill.grand_total_npr)
+        payment_status = (
+            "PAID" if bill.status is PaymentStatus.COMPLETED else bill.status.value
+        )
+        payment_method = bill.payment_method.value if bill.payment_method else None
+    else:
+        # No bill yet: show the total the counter would collect right now.
+        payment_status = "UNPAID"
+        payment_method = None
+        grand_total = compute_bill_totals(
+            subtotal,
+            vat_percent=restaurant.vat_percent,
+            service_charge_percent=restaurant.service_charge_percent,
+        ).grand_total
+
+    is_takeaway = bool(dining_session and dining_session.table_id is None)
     return KdsOrderOut(
         id=order.id,
         order_number=order.order_number,
         status=order.status.value,
-        mode="dine_in" if dining_session and dining_session.table_id else "takeaway",
+        mode="takeaway" if is_takeaway else "dine_in",
         table_number=table.table_number if table else None,
         table_label=table.label if table else None,
         session_id=order.session_id,
         notes=order.notes,
+        customer_name=dining_session.customer_name if is_takeaway else None,
+        customer_phone=dining_session.customer_phone if is_takeaway else None,
+        payment_status=payment_status,
+        payment_method=payment_method,
+        grand_total_npr=grand_total,
+        amount_due_npr=(
+            Decimal("0.00") if payment_status == "PAID" else grand_total
+        ),
         created_at=order.created_at,
         updated_at=order.updated_at,
         lines=lines,
@@ -207,15 +244,16 @@ async def list_kds_orders(
             .options(
                 selectinload(Order.items),
                 selectinload(Order.session).selectinload(TableSession.table),
+                selectinload(Order.session).selectinload(TableSession.bill),
             )
             .order_by(Order.created_at.desc())
             .limit(limit)
         )
-    ).all()
+    ).unique().all()
 
     # Oldest first: a kitchen works the queue head, not the tail.
     return KdsFeedOut(
-        orders=[_kds_order(order) for order in reversed(orders)],
+        orders=[_kds_order(order, restaurant) for order in reversed(orders)],
         server_time=datetime.now(UTC),
     )
 

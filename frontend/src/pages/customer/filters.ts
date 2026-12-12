@@ -26,9 +26,33 @@ const TAG_LABELS: Record<string, { en: string; ne: string }> = {
   VEGETARIAN: { en: "Vegetarian", ne: "शाकाहारी" },
   GLUTEN_FREE: { en: "Gluten-free", ne: "ग्लुटेन-रहित" },
   NUT_FREE: { en: "Nut-free", ne: "नट-रहित" },
+  NON_VEG: { en: "Non-veg", ne: "मासाहारी" },
   HALAL: { en: "Halal", ne: "हलाल" },
   SPICY: { en: "Spicy", ne: "पिरो" },
 };
+
+/** Turn a seed allergen such as "milk" into the warning label diners expect. */
+const ALLERGEN_LABELS: Record<string, string> = {
+  milk: "Dairy",
+  dairy: "Dairy",
+  nuts: "Nuts",
+  nut: "Nuts",
+  gluten: "Gluten",
+  egg: "Egg",
+  soy: "Soy",
+  sesame: "Sesame",
+  fish: "Fish",
+  mustard: "Mustard",
+  oats: "Oats",
+  millet: "Millet",
+};
+
+export function allergenLabel(allergen: string): string {
+  return (
+    ALLERGEN_LABELS[allergen.toLowerCase()] ??
+    allergen.charAt(0).toUpperCase() + allergen.slice(1)
+  );
+}
 
 export function dietaryLabel(tag: string, lang: Lang): string {
   const entry = TAG_LABELS[tag];
@@ -55,9 +79,34 @@ export function tagTone(tag: string): string {
     case "NUT_FREE":
     case "HALAL":
       return "bg-teal-50 text-teal-700 ring-teal-600/20";
+    case "NON_VEG":
+      return "bg-rose-50 text-rose-700 ring-rose-600/20";
+    case "SPICY":
+      return "bg-orange-50 text-orange-700 ring-orange-600/20";
     default:
       return "bg-stone-100 text-stone-600 ring-stone-500/20";
   }
+}
+
+/** Stable order for allergen chips, familiar first. */
+export const ALLERGEN_ORDER = [
+  "gluten",
+  "milk",
+  "egg",
+  "nuts",
+  "sesame",
+  "soy",
+  "fish",
+  "mustard",
+  "oats",
+  "millet",
+];
+
+/** Hide any dish whose allergen warnings include a selected allergen. */
+export function matchesAllergens(item: MenuItem, avoid: string[]): boolean {
+  if (avoid.length === 0) return true;
+  const warnings = item.allergen_warnings.map((warning) => warning.trim().toLowerCase());
+  return !avoid.some((allergen) => warnings.includes(allergen.toLowerCase()));
 }
 
 /** All selected pills must match (AND); a pill matches any of its tags. */
