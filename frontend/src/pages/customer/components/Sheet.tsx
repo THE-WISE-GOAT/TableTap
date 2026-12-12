@@ -33,7 +33,7 @@ export function Sheet({ open, onClose, title, subtitle, children, footer }: Shee
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-stone-900/50 backdrop-blur-[2px]"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-stone-900/50 backdrop-blur-[2px] sm:items-center sm:p-4"
       role="presentation"
       onClick={onClose}
     >
@@ -43,7 +43,7 @@ export function Sheet({ open, onClose, title, subtitle, children, footer }: Shee
         aria-modal="true"
         aria-label={title}
         tabIndex={-1}
-        className="flex max-h-[90dvh] w-full max-w-lg flex-col rounded-t-2xl bg-white shadow-2xl outline-none"
+        className="flex max-h-[92dvh] w-full max-w-lg flex-col rounded-t-2xl bg-white shadow-2xl outline-none sm:max-h-[85dvh] sm:max-w-2xl sm:rounded-2xl"
         onClick={(event) => event.stopPropagation()}
       >
         <div className="flex items-start justify-between gap-3 border-b border-stone-100 px-4 py-3">
