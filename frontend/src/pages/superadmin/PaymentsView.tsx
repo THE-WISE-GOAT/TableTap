@@ -148,7 +148,7 @@ export function PaymentsView({ token }: { token: string }) {
                   <p className="text-sm font-bold text-stone-900">
                     {payment.restaurant_name ?? "Restaurant"}
                   </p>
-                  <p className="mt-0.5 text-[11px] text-stone-500">
+                  <p className="mt-0.5 text-[12px] text-stone-500">
                     {payment.restaurant_slug} · {payment.plan_code ?? "plan"} ·{" "}
                     {formatKathmanduDateTime(payment.created_at)}
                   </p>
@@ -161,7 +161,7 @@ export function PaymentsView({ token }: { token: string }) {
                 </div>
               </div>
 
-              <dl className="mt-3 grid gap-2 border-t border-stone-100 pt-3 text-[11px] sm:grid-cols-3">
+              <dl className="mt-3 grid gap-2 border-t border-stone-100 pt-3 text-[12px] sm:grid-cols-3">
                 <div>
                   <dt className="font-semibold uppercase tracking-wide text-stone-400">
                     Method
@@ -198,7 +198,7 @@ export function PaymentsView({ token }: { token: string }) {
                     View proof
                   </Button>
                 ) : (
-                  <span className="text-[11px] text-stone-400">
+                  <span className="text-[12px] text-stone-400">
                     No screenshot attached
                   </span>
                 )}
@@ -230,7 +230,7 @@ export function PaymentsView({ token }: { token: string }) {
       ) : (
         <Card className="overflow-x-auto">
           <table className="min-w-full text-left text-xs">
-            <thead className="border-b border-stone-100 text-[10px] uppercase tracking-wide text-stone-500">
+            <thead className="border-b border-stone-100 text-[11px] uppercase tracking-wide text-stone-500">
               <tr>
                 <th className="px-3 py-2 font-semibold">Restaurant</th>
                 <th className="px-3 py-2 font-semibold">Plan</th>
@@ -249,7 +249,7 @@ export function PaymentsView({ token }: { token: string }) {
                     <p className="font-medium text-stone-900">
                       {payment.restaurant_name ?? "Restaurant"}
                     </p>
-                    <p className="text-[10px] text-stone-500">
+                    <p className="text-[11px] text-stone-500">
                       {payment.restaurant_slug}
                     </p>
                   </td>
@@ -259,7 +259,7 @@ export function PaymentsView({ token }: { token: string }) {
                   <td className="whitespace-nowrap px-3 py-2.5 text-stone-600">
                     {paymentMethodLabel(payment.payment_method)}
                   </td>
-                  <td className="px-3 py-2.5 font-mono text-[10px] text-stone-600">
+                  <td className="px-3 py-2.5 font-mono text-[11px] text-stone-600">
                     {payment.reference_code}
                   </td>
                   <td className="whitespace-nowrap px-3 py-2.5 text-right font-semibold text-stone-800">
@@ -320,7 +320,7 @@ export function PaymentsView({ token }: { token: string }) {
             <ErrorNote message={reviewError} />
           </div>
         ) : null}
-        <p className="rounded-lg bg-stone-50 px-3 py-2 text-[11px] leading-relaxed text-stone-600 dark:bg-stone-800/60 dark:text-stone-300">
+        <p className="rounded-lg bg-stone-50 px-3 py-2 text-[12px] leading-relaxed text-stone-600 dark:bg-stone-800/60 dark:text-stone-300">
           {review?.decision === "APPROVED"
             ? "Approval extends the tenant's paid term from the later of today and the current end date. It does not clear a manual cutoff."
             : "Rejecting keeps the current term unchanged. The owner sees the note on their subscription screen."}

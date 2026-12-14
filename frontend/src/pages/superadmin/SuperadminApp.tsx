@@ -29,6 +29,7 @@ export function SuperadminApp() {
   const session = useSuperadminAuth((state) => state.session);
   const signOut = useSuperadminAuth((state) => state.signOut);
   const updateAdmin = useSuperadminAuth((state) => state.updateAdmin);
+  const updateToken = useSuperadminAuth((state) => state.updateToken);
   const [tab, setTab] = useState<Tab>("overview");
   const [profileOpen, setProfileOpen] = useState(false);
   const [demoBusy, setDemoBusy] = useState(false);
@@ -101,7 +102,7 @@ export function SuperadminApp() {
                 className="flex items-center gap-2 rounded-xl p-1 text-left transition hover:bg-stone-100 dark:hover:bg-stone-800"
                 aria-label="Open your profile"
               >
-                <span className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-full bg-stone-900 text-[10px] font-black text-white dark:bg-stone-100 dark:text-stone-900">
+                <span className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-full bg-stone-900 text-[11px] font-black text-white dark:bg-stone-100 dark:text-stone-900">
                   {mediaUrl(session.admin.avatar_url ?? null) ? (
                     <img
                       src={mediaUrl(session.admin.avatar_url ?? null) ?? ""}
@@ -121,7 +122,7 @@ export function SuperadminApp() {
                   <span className="block text-sm font-bold text-stone-900 dark:text-stone-100">
                     TableTap Platform
                   </span>
-                  <span className="block text-[10px] text-stone-500">
+                  <span className="block text-[11px] text-stone-500">
                     Superadmin · {session.admin.email}
                   </span>
                 </span>
@@ -140,14 +141,14 @@ export function SuperadminApp() {
               <ThemeToggle />
               <Link
                 to="/"
-                className="rounded-lg px-2.5 py-1.5 text-[11px] font-semibold text-stone-500 hover:bg-stone-100 dark:hover:bg-stone-800"
+                className="rounded-lg px-2.5 py-1.5 text-[12px] font-semibold text-stone-500 hover:bg-stone-100 dark:hover:bg-stone-800"
               >
                 Platform home
               </Link>
               <button
                 type="button"
                 onClick={() => signOut()}
-                className="rounded-lg px-2.5 py-1.5 text-[11px] font-semibold text-stone-500 hover:bg-stone-100 dark:hover:bg-stone-800"
+                className="rounded-lg px-2.5 py-1.5 text-[12px] font-semibold text-stone-500 hover:bg-stone-100 dark:hover:bg-stone-800"
               >
                 Sign out
               </button>
@@ -155,7 +156,7 @@ export function SuperadminApp() {
           </div>
 
           {demoError ? (
-            <p className="mt-2 rounded-lg bg-red-50 px-3 py-2 text-[11px] font-medium text-red-700 dark:bg-red-950/40 dark:text-red-300">
+            <p className="mt-2 rounded-lg bg-red-50 px-3 py-2 text-[12px] font-medium text-red-700 dark:bg-red-950/40 dark:text-red-300">
               {demoError}
             </p>
           ) : null}
@@ -221,11 +222,13 @@ export function SuperadminApp() {
           };
         }}
         onChangePassword={async (currentPassword, newPassword) => {
-          await changeSuperadminPassword(
+          const result = await changeSuperadminPassword(
             session.token,
             currentPassword,
             newPassword,
           );
+          // The change ends every other session; keep this tab signed in.
+          updateToken(result.access_token);
         }}
       />
     </div>

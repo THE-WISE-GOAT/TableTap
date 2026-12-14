@@ -195,7 +195,7 @@ export function changeSuperadminPassword(
   token: string,
   currentPassword: string,
   newPassword: string,
-): Promise<{ message: string }> {
+): Promise<{ message: string; access_token: string; expires_in: number }> {
   return send("/api/superadmin/auth/password", token, {
     method: "POST",
     body: JSON.stringify({
