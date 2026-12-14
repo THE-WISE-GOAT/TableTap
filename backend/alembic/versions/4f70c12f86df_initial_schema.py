@@ -299,3 +299,15 @@ def downgrade() -> None:
     op.drop_index(op.f('ix_restaurants_slug'), table_name='restaurants')
     op.drop_table('restaurants')
     # ### end Alembic commands ###
+    # drop_table does not remove PostgreSQL enum types. Without this the next
+    # `upgrade head` fails with 'type "..." already exists'.
+    for enum_name in (
+        "order_status",
+        "payment_status",
+        "payment_method",
+        "session_status",
+        "order_type",
+        "user_role",
+        "selection_type",
+    ):
+        op.execute(f'DROP TYPE IF EXISTS "{enum_name}"')
