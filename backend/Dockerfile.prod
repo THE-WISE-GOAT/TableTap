@@ -45,7 +45,14 @@ RUN pip install -r requirements.txt
 COPY backend/ ./
 COPY --from=web /web/dist ./frontend_dist
 
-RUN chmod +x /app/docker-entrypoint.sh
+RUN chmod +x /app/docker-entrypoint.sh \
+    && useradd --uid 10001 --create-home tabletap \
+    && mkdir -p /app/media /app/uploads /app/frontend_dist \
+    && chown -R tabletap:tabletap /app
+
+# Never run the API as root. The writable upload directories are owned by this
+# user; a mounted volume must keep the same owner (see deploy/AZURE_DEPLOY.md).
+USER tabletap
 
 EXPOSE 3000
 

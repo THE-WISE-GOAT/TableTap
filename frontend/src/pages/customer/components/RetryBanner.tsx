@@ -45,14 +45,14 @@ export function RetryBanner({ lang }: { lang: Lang }) {
             </p>
           )}
 
-          {error ? <p className="mt-1 text-[11px] text-red-700">{error}</p> : null}
+          {error ? <p className="mt-1 text-[12px] text-red-700">{error}</p> : null}
 
           <div className="mt-2 flex flex-wrap gap-2">
             <button
               type="button"
               disabled={!canRetry}
               onClick={() => void flush()}
-              className="rounded-lg bg-amber-600 px-2.5 py-1 text-[11px] font-semibold text-white disabled:opacity-50"
+              className="rounded-lg bg-amber-600 px-2.5 py-1 text-[12px] font-semibold text-white disabled:opacity-50"
             >
               {t("retry")}
             </button>
@@ -60,7 +60,7 @@ export function RetryBanner({ lang }: { lang: Lang }) {
               <button
                 type="button"
                 onClick={() => void discard(items[0].id)}
-                className="rounded-lg border border-amber-400 px-2.5 py-1 text-[11px] font-semibold text-amber-900"
+                className="rounded-lg border border-amber-400 px-2.5 py-1 text-[12px] font-semibold text-amber-900"
               >
                 {t("discard")}
               </button>

@@ -126,14 +126,14 @@ export function LoginView({
         {DEMO_MODE && demo ? (
           <div className="mt-3 rounded-2xl border border-dashed border-brand-200 bg-brand-50/60 p-3 dark:border-brand-800 dark:bg-brand-900/20">
             <div className="flex items-center justify-between gap-2">
-              <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-brand-700 dark:text-brand-300">
+              <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-brand-700 dark:text-brand-300">
                 Demo logins
               </p>
-              <span className="rounded-full bg-white/70 px-2 py-0.5 text-[9px] font-semibold text-brand-700 dark:bg-stone-900/60 dark:text-brand-300">
+              <span className="rounded-full bg-white/70 px-2 py-0.5 text-[10px] font-semibold text-brand-700 dark:bg-stone-900/60 dark:text-brand-300">
                 {demo.template}
               </span>
             </div>
-            <p className="mt-1 text-[11px] text-stone-600 dark:text-stone-400">
+            <p className="mt-1 text-[12px] text-stone-600 dark:text-stone-400">
               {demo.label}. One tap fills the form and signs in.
             </p>
             <div className="mt-2 grid grid-cols-2 gap-2">
@@ -176,7 +176,7 @@ export function LoginView({
                 key={item.slug}
                 type="button"
                 onClick={() => setRestaurantSlug(item.slug)}
-                className={`rounded-full border px-2.5 py-1 text-[10px] font-medium ${
+                className={`rounded-full border px-2.5 py-1 text-[11px] font-medium ${
                   restaurantSlug === item.slug
                     ? "border-brand-600 bg-brand-600 text-white"
                     : "border-stone-200 bg-white text-stone-500 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-400"
@@ -188,7 +188,7 @@ export function LoginView({
           </div>
         ) : null}
 
-        <p className="mt-4 text-center text-[11px] text-stone-400">
+        <p className="mt-4 text-center text-[12px] text-stone-400">
           Staff sessions end when the tab closes. Share the counter tablet, not a
           password.
         </p>

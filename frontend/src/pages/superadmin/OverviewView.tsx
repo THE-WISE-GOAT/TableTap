@@ -90,7 +90,7 @@ export function OverviewView({ token }: { token: string }) {
       <div className="grid gap-4 lg:grid-cols-2">
         <Card className="p-4">
           <h2 className="text-sm font-bold text-stone-900">Tenants needing attention</h2>
-          <p className="mt-0.5 text-[11px] text-stone-500">
+          <p className="mt-0.5 text-[12px] text-stone-500">
             Grace-period and cut-off tenants. Worst first — each one needs a
             manual review.
           </p>
@@ -108,7 +108,7 @@ export function OverviewView({ token }: { token: string }) {
                       <p className="truncate text-sm font-medium text-stone-900">
                         {restaurant.name}
                       </p>
-                      <p className="truncate text-[11px] text-stone-500">
+                      <p className="truncate text-[12px] text-stone-500">
                         {restaurant.slug} · ended{" "}
                         {formatKathmandu(restaurant.subscription?.ends_at)}
                       </p>
@@ -123,7 +123,7 @@ export function OverviewView({ token }: { token: string }) {
 
         <Card className="p-4">
           <h2 className="text-sm font-bold text-stone-900">Latest renewal requests</h2>
-          <p className="mt-0.5 text-[11px] text-stone-500">
+          <p className="mt-0.5 text-[12px] text-stone-500">
             Newest claims from restaurant owners.
           </p>
           {payments.length === 0 ? (
@@ -136,7 +136,7 @@ export function OverviewView({ token }: { token: string }) {
                     <p className="truncate text-sm font-medium text-stone-900">
                       {payment.restaurant_name ?? "Restaurant"}
                     </p>
-                    <p className="truncate text-[11px] text-stone-500">
+                    <p className="truncate text-[12px] text-stone-500">
                       {paymentMethodLabel(payment.payment_method)} ·{" "}
                       {payment.reference_code}
                     </p>
@@ -180,11 +180,11 @@ function Kpi({
 }) {
   return (
     <Card className="p-4">
-      <p className="text-[10px] font-semibold uppercase tracking-wide text-stone-500">
+      <p className="text-[11px] font-semibold uppercase tracking-wide text-stone-500">
         {label}
       </p>
       <p className={`mt-1 text-3xl font-bold ${tone}`}>{value}</p>
-      <p className="mt-0.5 text-[11px] text-stone-400">{hint}</p>
+      <p className="mt-0.5 text-[12px] text-stone-400">{hint}</p>
     </Card>
   );
 }

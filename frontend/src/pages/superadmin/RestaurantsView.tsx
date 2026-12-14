@@ -299,7 +299,7 @@ export function RestaurantsView({ token }: { token: string }) {
       ) : (
         <Card className="overflow-x-auto">
           <table className="min-w-full text-left text-xs">
-            <thead className="border-b border-stone-100 text-[10px] uppercase tracking-wide text-stone-500">
+            <thead className="border-b border-stone-100 text-[11px] uppercase tracking-wide text-stone-500">
               <tr>
                 <th className="px-3 py-2.5 font-semibold">Restaurant</th>
                 <th className="px-3 py-2.5 font-semibold">Admin</th>
@@ -317,11 +317,11 @@ export function RestaurantsView({ token }: { token: string }) {
                   <tr key={restaurant.id} className="align-top">
                     <td className="px-3 py-3">
                       <p className="font-semibold text-stone-900">{restaurant.name}</p>
-                      <p className="mt-0.5 font-mono text-[10px] text-stone-500">
+                      <p className="mt-0.5 font-mono text-[11px] text-stone-500">
                         {restaurant.slug}
                       </p>
                       {restaurant.address ? (
-                        <p className="mt-0.5 max-w-[220px] truncate text-[10px] text-stone-400">
+                        <p className="mt-0.5 max-w-[220px] truncate text-[11px] text-stone-400">
                           {restaurant.address}
                         </p>
                       ) : null}
@@ -330,7 +330,7 @@ export function RestaurantsView({ token }: { token: string }) {
                       <p className="text-stone-800">
                         {restaurant.admin?.full_name ?? "No admin"}
                       </p>
-                      <p className="mt-0.5 text-[10px] text-stone-500">
+                      <p className="mt-0.5 text-[11px] text-stone-500">
                         {restaurant.admin?.email ?? "—"}
                       </p>
                     </td>
@@ -340,7 +340,7 @@ export function RestaurantsView({ token }: { token: string }) {
                           restaurant.subscription?.plan_code ??
                           "—"}
                       </p>
-                      <p className="mt-0.5 text-[10px] text-stone-500">
+                      <p className="mt-0.5 text-[11px] text-stone-500">
                         {restaurant.subscription?.plan_code ?? ""}
                       </p>
                     </td>
@@ -491,7 +491,7 @@ export function RestaurantsView({ token }: { token: string }) {
           </div>
 
           <div className="rounded-xl border border-stone-200 p-3">
-            <p className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-stone-500">
+            <p className="mb-2 text-[12px] font-semibold uppercase tracking-wide text-stone-500">
               Starter template
             </p>
             <Field
@@ -520,7 +520,7 @@ export function RestaurantsView({ token }: { token: string }) {
               </select>
             </Field>
             {selectedTemplate ? (
-              <div className="mt-2 rounded-lg bg-stone-50 px-3 py-2 text-[11px] leading-relaxed text-stone-600 dark:bg-stone-800/60 dark:text-stone-300">
+              <div className="mt-2 rounded-lg bg-stone-50 px-3 py-2 text-[12px] leading-relaxed text-stone-600 dark:bg-stone-800/60 dark:text-stone-300">
                 <p>{selectedTemplate.description}</p>
                 <p className="mt-1 font-medium">
                   {selectedTemplate.tables} tables and counter ·{" "}
@@ -534,7 +534,7 @@ export function RestaurantsView({ token }: { token: string }) {
           </div>
 
           <div className="rounded-xl border border-stone-200 p-3">
-            <p className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-stone-500">
+            <p className="mb-2 text-[12px] font-semibold uppercase tracking-wide text-stone-500">
               Owner login
             </p>
             <div className="grid gap-3 sm:grid-cols-2">
@@ -634,7 +634,7 @@ export function RestaurantsView({ token }: { token: string }) {
             ))}
           </select>
         </Field>
-        <p className="mt-3 text-[11px] text-stone-500">
+        <p className="mt-3 text-[12px] text-stone-500">
           This is a comped/offline assignment: no saas_payment row is created.
           Extending also clears a manual cutoff.
         </p>

@@ -11,6 +11,7 @@ import { formatNpr } from "../../../lib/money";
 import { translate, type Lang, type StringKey } from "../../../lib/i18n";
 import { idbGet, idbPut } from "../../../lib/idb";
 import { rememberPendingPayment } from "../../../lib/pendingPayment";
+import { useCartStore } from "../../../store/cart";
 import { useSessionStore } from "../../../store/session";
 import { Sheet } from "./Sheet";
 
@@ -124,9 +125,11 @@ export function SessionDrawer({ open, onClose, sessionId, lang }: SessionDrawerP
         setOffline(false);
         setError(null);
         if (data.bill?.status === "COMPLETED") {
-          // Paid: the visit is over. Drop the stored session so a later scan
-          // of the same table cannot resume this diner's bill.
+          // Paid: the visit is over. Drop the stored session and any unsent
+          // items, so a later scan of the same table cannot resume this
+          // diner's bill or hand the next diner a leftover cart.
           useSessionStore.getState().clear();
+          useCartStore.getState().clear();
         }
         void idbPut("sessions", sessionId, {
           tracker: data,
@@ -363,7 +366,7 @@ export function SessionDrawer({ open, onClose, sessionId, lang }: SessionDrawerP
       {tracker && status === "ready" ? (
         <>
           {offline ? (
-            <p className="mt-3 rounded-lg bg-stone-100 px-3 py-2 text-[11px] font-medium text-stone-600">
+            <p className="mt-3 rounded-lg bg-stone-100 px-3 py-2 text-[12px] font-medium text-stone-600">
               {t("offlineSession")}
             </p>
           ) : null}
@@ -400,7 +403,7 @@ export function SessionDrawer({ open, onClose, sessionId, lang }: SessionDrawerP
                     <p className="text-xs font-semibold text-stone-800">
                       {t("orderNumber")} #{order.order_number}
                     </p>
-                    <p className="text-[10px] text-stone-400">
+                    <p className="text-[11px] text-stone-400">
                       {new Date(order.created_at).toLocaleTimeString(
                         lang === "ne" ? "ne-NP" : "en-GB",
                         { hour: "2-digit", minute: "2-digit" },
@@ -408,7 +411,7 @@ export function SessionDrawer({ open, onClose, sessionId, lang }: SessionDrawerP
                     </p>
                   </div>
                   <span
-                    className={`rounded-full px-2.5 py-1 text-[10px] font-semibold ${
+                    className={`rounded-full px-2.5 py-1 text-[11px] font-semibold ${
                       STATUS_TONE[order.status] ?? "bg-stone-100 text-stone-600"
                     }`}
                   >
@@ -433,7 +436,7 @@ export function SessionDrawer({ open, onClose, sessionId, lang }: SessionDrawerP
                         {lang === "ne" && line.name_ne ? line.name_ne : line.name}
                       </p>
                       {line.modifiers.length > 0 ? (
-                        <p className="mt-0.5 text-[10px] text-stone-400">
+                        <p className="mt-0.5 text-[11px] text-stone-400">
                           {line.modifiers
                             .map((modifier) => modifier.name)
                             .filter(Boolean)
@@ -441,7 +444,7 @@ export function SessionDrawer({ open, onClose, sessionId, lang }: SessionDrawerP
                         </p>
                       ) : null}
                       {line.notes ? (
-                        <p className="mt-0.5 text-[10px] italic text-stone-400">
+                        <p className="mt-0.5 text-[11px] italic text-stone-400">
                           “{line.notes}”
                         </p>
                       ) : null}
@@ -494,7 +497,7 @@ export function SessionDrawer({ open, onClose, sessionId, lang }: SessionDrawerP
               </dl>
             ) : null}
 
-            <p className="mt-2 text-[10px] leading-relaxed text-stone-400">
+            <p className="mt-2 text-[11px] leading-relaxed text-stone-400">
               {t("billNote")}
             </p>
           </section>
@@ -530,7 +533,7 @@ function PaymentFooter({
   if (paid) {
     return (
       <div className="flex items-center gap-2 rounded-xl bg-emerald-50 px-3 py-2.5 text-sm text-emerald-800">
-        <span className="flex h-5 w-5 items-center justify-center rounded-full bg-emerald-600 text-[11px] text-white">
+        <span className="flex h-5 w-5 items-center justify-center rounded-full bg-emerald-600 text-[12px] text-white">
           ✓
         </span>
         <span className="font-semibold">{t("paid")}</span>
@@ -568,14 +571,14 @@ function PaymentFooter({
         </button>
       </div>
       {notice ? (
-        <p className="text-center text-[11px] font-medium text-emerald-700">{notice}</p>
+        <p className="text-center text-[12px] font-medium text-emerald-700">{notice}</p>
       ) : null}
       {actionError ? (
-        <p className="text-center text-[11px] font-medium text-red-700">{actionError}</p>
+        <p className="text-center text-[12px] font-medium text-red-700">{actionError}</p>
       ) : offline ? (
-        <p className="text-center text-[11px] text-amber-700">{t("queuedNotice")}</p>
+        <p className="text-center text-[12px] text-amber-700">{t("queuedNotice")}</p>
       ) : (
-        <p className="text-center text-[10px] text-stone-400">{t("paymentNote")}</p>
+        <p className="text-center text-[11px] text-stone-400">{t("paymentNote")}</p>
       )}
     </div>
   );

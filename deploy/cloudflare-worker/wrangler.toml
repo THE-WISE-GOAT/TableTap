@@ -1,0 +1,29 @@
+# Cloudflare Worker in front of the Azure Container App.
+#
+# Routes:
+#   tabletap.anupguragain.com.np/*   platform + superadmin
+#   *.anupguragain.com.np/*          every tenant restaurant
+#
+# Deploy from this directory:
+#   npx wrangler deploy --var ORIGIN:https://<app>.<region>.azurecontainerapps.io
+#
+# Set the zone SSL/TLS mode to "Full (strict)": Cloudflare talks HTTPS to the
+# Container App, and the Worker forwards the original hostname in
+# X-TableTap-Host so the API can resolve the tenant without wildcard DNS in
+# Azure.
+
+name = "tabletap-proxy"
+main = "src/index.js"
+compatibility_date = "2025-01-01"
+
+routes = [
+  { pattern = "tabletap.anupguragain.com.np/*", zone_name = "anupguragain.com.np" },
+  { pattern = "*.anupguragain.com.np/*", zone_name = "anupguragain.com.np" },
+]
+
+[vars]
+# Replace with the Container App FQDN after `az containerapp show`.
+ORIGIN = "https://tabletap-app.ambitiouscoast-01ec026b.koreacentral.azurecontainerapps.io"
+
+[observability]
+enabled = true

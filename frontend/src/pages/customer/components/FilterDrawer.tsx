@@ -87,7 +87,7 @@ export function FilterDrawer({
               >
                 {t(filter.labelKey)}
                 <span
-                  className={`ml-2 flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-[10px] ${
+                  className={`ml-2 flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-[11px] ${
                     selected
                       ? "bg-brand-600 text-white"
                       : "border border-stone-300 dark:border-stone-600"
@@ -106,9 +106,9 @@ export function FilterDrawer({
         <h3 className="text-xs font-semibold uppercase tracking-wide text-stone-500">
           {t("avoidAllergens")}
         </h3>
-        <p className="mt-1 text-[11px] text-stone-400">{t("avoidAllergensHint")}</p>
+        <p className="mt-1 text-[12px] text-stone-400">{t("avoidAllergensHint")}</p>
         {allergens.length === 0 ? (
-          <p className="mt-2 text-[11px] text-stone-400">—</p>
+          <p className="mt-2 text-[12px] text-stone-400">—</p>
         ) : (
           <div className="mt-2 flex flex-wrap gap-1.5">
             {allergens.map((allergen) => {

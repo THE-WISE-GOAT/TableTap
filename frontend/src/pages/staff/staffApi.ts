@@ -377,7 +377,7 @@ export function changeMyPassword(
   token: string,
   currentPassword: string,
   newPassword: string,
-): Promise<{ message: string }> {
+): Promise<{ message: string; access_token: string; expires_in: number }> {
   return send("/api/auth/me/password", token, {
     method: "POST",
     body: JSON.stringify({

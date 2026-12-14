@@ -389,6 +389,8 @@ async def reset_staff_password(
         )
 
     user.hashed_password = hash_password(payload.new_password)
+    # The staff member's existing tokens stop working on their next request.
+    user.token_version += 1
     await session.commit()
     await session.refresh(user)
     return _staff_out(user)
@@ -422,6 +424,22 @@ async def update_staff(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="You cannot remove your own admin role",
         )
+    if payload.password is not None:
+        # The general edit route must not become a second, weaker password
+        # reset: it could take over another admin's account.
+        if is_self:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Change your own password from your profile",
+            )
+        if user.role is not UserRole.STAFF:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=(
+                    "Only staff passwords can be reset here. An admin changes "
+                    "their own password from Profile."
+                ),
+            )
 
     if payload.full_name is not None:
         user.full_name = payload.full_name.strip()
@@ -431,6 +449,7 @@ async def update_staff(
         user.is_active = payload.is_active
     if payload.password is not None:
         user.hashed_password = hash_password(payload.password)
+        user.token_version += 1
 
     await session.commit()
     await session.refresh(user)

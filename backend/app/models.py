@@ -246,6 +246,11 @@ class User(TimestampMixin, Base):
     # Optional profile picture under /uploads; NULL renders a monogram.
     avatar_url: Mapped[str | None] = mapped_column(String(500))
     hashed_password: Mapped[str] = mapped_column(String(255), nullable=False)
+    # Bumped on every password change or reset. Tokens carry the value they
+    # were minted with, so an old token stops working on its next request.
+    token_version: Mapped[int] = mapped_column(
+        Integer, default=0, server_default=text("0"), nullable=False
+    )
     role: Mapped[UserRole] = mapped_column(
         _enum(UserRole, "user_role"), default=UserRole.STAFF, nullable=False
     )
@@ -786,6 +791,10 @@ class PlatformAdmin(Base):
     full_name: Mapped[str] = mapped_column(String(120), nullable=False)
     avatar_url: Mapped[str | None] = mapped_column(String(500))
     password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
+    # See ``User.token_version``; a password reset ends other sessions.
+    token_version: Mapped[int] = mapped_column(
+        Integer, default=0, server_default=text("0"), nullable=False
+    )
     is_active: Mapped[bool] = mapped_column(
         Boolean, default=True, server_default=text("true"), nullable=False
     )

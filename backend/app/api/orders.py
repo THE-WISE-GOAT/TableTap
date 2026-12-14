@@ -239,6 +239,13 @@ async def _collect_takeaway_cash(
     pickup is the same server-computed total the bill would show. A gateway
     payment still in flight is never overwritten.
     """
+    # Serialise on the session first: two staff devices serving the same
+    # unpaid takeaway at the same moment must not both insert a bill.
+    await session.execute(
+        select(TableSession.id)
+        .where(TableSession.id == order.session_id)
+        .with_for_update()
+    )
     bill = await session.scalar(
         select(Bill)
         .where(

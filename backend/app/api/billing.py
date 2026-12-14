@@ -1091,6 +1091,10 @@ async def mark_cash_paid(
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT, detail="Bill is already paid"
         )
+    # Never take cash while a gateway attempt may still complete: the diner
+    # could be paying on their phone at the same moment. This refuses a fresh
+    # attempt and reconciles an older one (settling the bill if it was paid).
+    await _guard_gateway_attempt(session, bill, restaurant)
 
     now = datetime.now(UTC)
     payment = Payment(

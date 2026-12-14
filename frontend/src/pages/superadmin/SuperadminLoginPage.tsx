@@ -51,7 +51,7 @@ export function SuperadminLoginPage() {
           <span className="mx-auto flex h-11 w-11 items-center justify-center rounded-2xl bg-stone-900 text-sm font-black text-white dark:bg-stone-100 dark:text-stone-900">
             TT
           </span>
-          <p className="mt-3 text-[10px] font-semibold uppercase tracking-[0.24em] text-brand-700">
+          <p className="mt-3 text-[11px] font-semibold uppercase tracking-[0.24em] text-brand-700">
             TableTap Platform
           </p>
           <h1 className="mt-1 text-2xl font-bold text-stone-900">Superadmin sign in</h1>
@@ -109,7 +109,7 @@ export function SuperadminLoginPage() {
           ) : null}
         </Card>
 
-        <p className="mt-4 text-center text-[11px] text-stone-400">
+        <p className="mt-4 text-center text-[12px] text-stone-400">
           This is a separate account from restaurant staff and owners.{" "}
           <Link to="/" className="underline hover:text-stone-600 dark:hover:text-stone-200">
             Back to TableTap
