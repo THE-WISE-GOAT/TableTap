@@ -16,14 +16,13 @@ from __future__ import annotations
 import uuid
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
-from starlette.concurrency import run_in_threadpool
 
 from app.api.deps import AuthContext, require_staff
-from app.api.upload_utils import read_image_upload
+from app.api.upload_utils import save_avatar
 from app.core.security import (
     create_access_token,
     hash_password,
@@ -32,7 +31,6 @@ from app.core.security import (
 from app.db import get_session
 from app.models import Restaurant, User
 from app.schemas import RestaurantOut
-from app.services.images import ImageError, process_avatar
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
@@ -76,6 +74,14 @@ class ProfileNameIn(BaseModel):
 
     full_name: str = Field(min_length=1, max_length=120)
 
+    @field_validator("full_name")
+    @classmethod
+    def _strip_name(cls, value: str) -> str:
+        name = value.strip()
+        if not name:
+            raise ValueError("Enter a display name")
+        return name
+
 
 class PasswordChangeIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -86,6 +92,13 @@ class PasswordChangeIn(BaseModel):
 
 class MessageOut(BaseModel):
     message: str
+
+
+class PasswordChangeOut(MessageOut):
+    """A password change also ends every other session, so it re-issues ours."""
+
+    access_token: str
+    expires_in: int
 
 
 def _user_out(user: User) -> StaffUserOut:
@@ -131,7 +144,10 @@ async def login(
         )
 
     token, expires_in = create_access_token(
-        user_id=user.id, restaurant_id=user.restaurant_id, role=user.role
+        user_id=user.id,
+        restaurant_id=user.restaurant_id,
+        role=user.role,
+        token_version=user.token_version,
     )
     return LoginOut(
         access_token=token,
@@ -158,18 +174,18 @@ async def update_my_name(
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED, detail="Not authenticated"
         )
-    user.full_name = payload.full_name.strip()
+    user.full_name = payload.full_name
     await session.commit()
     await session.refresh(user)
     return _user_out(user)
 
 
-@router.post("/me/password", response_model=MessageOut)
+@router.post("/me/password", response_model=PasswordChangeOut)
 async def change_my_password(
     payload: PasswordChangeIn,
     ctx: AuthContext = Depends(require_staff),
     session: AsyncSession = Depends(get_session),
-) -> MessageOut:
+) -> PasswordChangeOut:
     user = await session.get(User, ctx.user.id)
     if user is None:
         raise HTTPException(
@@ -185,9 +201,24 @@ async def change_my_password(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Choose a password that is different from the current one",
         )
+    # Bump before commit so every token minted with the old password is
+    # rejected on its next request (including this tab's current token).
+    version = user.token_version + 1
     user.hashed_password = hash_password(payload.new_password)
+    user.token_version = version
     await session.commit()
-    return MessageOut(message="Password changed.")
+
+    token, expires_in = create_access_token(
+        user_id=ctx.user.id,
+        restaurant_id=ctx.restaurant_id,
+        role=ctx.role,
+        token_version=version,
+    )
+    return PasswordChangeOut(
+        message="Password changed. Other devices must sign in again.",
+        access_token=token,
+        expires_in=expires_in,
+    )
 
 
 @router.post("/me/avatar", response_model=StaffUserOut)
@@ -197,26 +228,7 @@ async def upload_my_avatar(
     session: AsyncSession = Depends(get_session),
 ) -> StaffUserOut:
     """Store a 256 px WebP under the persistent uploads volume."""
-    data = await read_image_upload(file)
-    try:
-        url = await run_in_threadpool(
-            process_avatar,
-            data=data,
-            content_type=file.content_type,
-            owner_id=ctx.user.id,
-        )
-    except ImageError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)
-        ) from exc
-    except OSError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=(
-                "The profile picture could not be saved. Ask an administrator "
-                "to check that the uploads folder is writable."
-            ),
-        ) from exc
+    url = await save_avatar(file=file, owner_id=ctx.user.id)
 
     user = await session.get(User, ctx.user.id)
     if user is None:
