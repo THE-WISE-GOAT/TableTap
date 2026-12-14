@@ -102,7 +102,7 @@ export function FilterBar({
           </svg>
           {t("filters")}
           {filterCount > 0 ? (
-            <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-brand-600 px-1 text-[10px] font-bold text-white">
+            <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-brand-600 px-1 text-[11px] font-bold text-white">
               {filterCount}
             </span>
           ) : null}
@@ -125,7 +125,7 @@ export function FilterBar({
           }`}
         >
           {t("all")}
-          <span className="ml-1 text-[10px] opacity-70">{totalCount}</span>
+          <span className="ml-1 text-[11px] opacity-70">{totalCount}</span>
         </button>
         {categories.map((category) => {
           const selected = activeCategory === category.id;
@@ -142,7 +142,7 @@ export function FilterBar({
               }`}
             >
               {lang === "ne" && category.name_ne ? category.name_ne : category.name}
-              <span className="ml-1 text-[10px] opacity-70">{category.count}</span>
+              <span className="ml-1 text-[11px] opacity-70">{category.count}</span>
             </button>
           );
         })}
@@ -150,7 +150,7 @@ export function FilterBar({
       </div>
 
       {hasActive ? (
-        <div className="flex items-center justify-between gap-2 text-[11px] text-stone-500" aria-live="polite">
+        <div className="flex items-center justify-between gap-2 text-[12px] text-stone-500" aria-live="polite">
           <span>
             {resultCount} {t("items")}
           </span>
