@@ -101,6 +101,11 @@ async def _authenticate(token: str) -> AuthContext:
     except (KeyError, ValueError) as exc:
         raise UNAUTHORIZED from exc
 
+    try:
+        token_version = int(claims.get("ver", 0))
+    except (TypeError, ValueError) as exc:
+        raise UNAUTHORIZED from exc
+
     async with SessionLocal() as session:
         user = await session.get(User, user_id)
     if (
@@ -108,6 +113,7 @@ async def _authenticate(token: str) -> AuthContext:
         or not user.is_active
         or user.restaurant_id != restaurant_id
         or claims.get("role") != user.role.value
+        or token_version != user.token_version
     ):
         raise UNAUTHORIZED
 
@@ -181,9 +187,18 @@ async def require_superadmin(
     except (KeyError, ValueError) as exc:
         raise UNAUTHORIZED from exc
 
+    try:
+        token_version = int(claims.get("ver", 0))
+    except (TypeError, ValueError) as exc:
+        raise UNAUTHORIZED from exc
+
     async with SessionLocal() as session:
         admin = await session.get(PlatformAdmin, admin_id)
-    if admin is None or not admin.is_active:
+    if (
+        admin is None
+        or not admin.is_active
+        or token_version != admin.token_version
+    ):
         raise UNAUTHORIZED
 
     return SuperadminContext(admin=admin)
