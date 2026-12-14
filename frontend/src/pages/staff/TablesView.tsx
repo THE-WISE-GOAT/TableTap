@@ -242,7 +242,7 @@ export function TablesView({
               </div>
             </div>
 
-            <p className="mt-3 truncate rounded-lg bg-stone-50 px-2 py-1 font-mono text-[10px] text-stone-500">
+            <p className="mt-3 truncate rounded-lg bg-stone-50 px-2 py-1 font-mono text-[11px] text-stone-500">
               {table.customer_url}
             </p>
 
@@ -269,7 +269,7 @@ export function TablesView({
               <button
                 type="button"
                 onClick={() => void toggle(table)}
-                className="ml-auto text-[11px] font-semibold text-stone-500 underline"
+                className="ml-auto text-[12px] font-semibold text-stone-500 underline"
               >
                 {table.is_active ? "Take out of service" : "Return to service"}
               </button>
@@ -322,11 +322,11 @@ export function TablesView({
 
         {qrUrls && qrTarget ? (
           <div className="print-card mx-auto w-full max-w-[320px] rounded-2xl border border-stone-200 bg-white p-6 text-center shadow-sm">
-            <p className="text-[10px] font-bold uppercase tracking-[0.28em] text-brand-700">
+            <p className="text-[11px] font-bold uppercase tracking-[0.28em] text-brand-700">
               TableTap
             </p>
             <p className="mt-1 text-base font-bold text-stone-900">{restaurantName}</p>
-            <p className="text-[11px] text-stone-500">Scan to order & pay</p>
+            <p className="text-[12px] text-stone-500">Scan to order & pay</p>
             <img
               src={qrUrls.svg}
               alt={`QR code for table ${qrTarget.table_number}`}
@@ -335,10 +335,10 @@ export function TablesView({
             <p className="mt-3 text-3xl font-black text-stone-900">
               {qrTarget.label ?? `Table ${qrTarget.table_number}`}
             </p>
-            <p className="text-[11px] font-medium text-stone-500">
+            <p className="text-[12px] font-medium text-stone-500">
               Table {qrTarget.table_number}
             </p>
-            <p className="mt-2 text-[9px] leading-relaxed text-stone-400">
+            <p className="mt-2 text-[10px] leading-relaxed text-stone-400">
               Point your camera at the code, then order and pay from your phone.
             </p>
           </div>
