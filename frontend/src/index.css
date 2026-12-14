@@ -3,8 +3,37 @@
 @tailwind utilities;
 
 @layer base {
+  :root {
+    /* Defaults; src/lib/branding.ts rewrites these per restaurant. */
+    --brand-50: 255 247 237;
+    --brand-100: 255 237 213;
+    --brand-200: 254 215 170;
+    --brand-300: 253 186 116;
+    --brand-400: 251 146 60;
+    --brand-500: 249 115 22;
+    --brand-600: 234 88 12;
+    --brand-700: 194 65 12;
+    --brand-800: 154 52 18;
+    --brand-900: 124 45 18;
+    --accent-400: 45 212 191;
+    --accent-500: 13 148 136;
+    --accent-600: 15 118 110;
+    --tenant-primary: #ea580c;
+    --tenant-accent: #0f766e;
+  }
+
   html {
+    /* A slightly larger root size scales every rem-based text size, padding,
+       gap and card corner in the app. One value, so nothing is missed. */
+    font-size: 17px;
     -webkit-tap-highlight-color: transparent;
+  }
+
+  @media (max-width: 400px) {
+    html {
+      /* Keep short phone screens from feeling cramped. */
+      font-size: 16.5px;
+    }
   }
 
   body {
@@ -22,7 +51,11 @@
  * New surfaces still use explicit `dark:` variants.
  */
 html.dark .bg-white {
-  background-color: #1c1917;
+  background-color: #1a1715;
+}
+
+html.dark .bg-stone-950 {
+  background-color: #0a0908;
 }
 
 html.dark .bg-white\/95 {
@@ -89,29 +122,28 @@ html.dark .text-stone-400 {
   color: #78716c;
 }
 
-html.dark .text-brand-800 {
-  color: #fdba74;
-}
-
+html.dark .text-brand-900,
+html.dark .text-brand-800,
 html.dark .text-brand-700 {
-  color: #fdba74;
+  color: rgb(var(--brand-300));
 }
 
 html.dark .text-brand-600 {
-  color: #fb923c;
+  color: rgb(var(--brand-400));
 }
 
 html.dark .bg-brand-50 {
-  background-color: rgba(124, 45, 18, 0.35);
+  background-color: rgb(var(--brand-900) / 0.35);
 }
 
 html.dark .border-brand-200 {
-  border-color: #9a3412;
+  border-color: rgb(var(--brand-800));
 }
 
 html.dark .border-stone-200,
-html.dark .border-stone-300 {
-  border-color: #292524;
+html.dark .border-stone-300,
+html.dark .border-stone-800 {
+  border-color: #3a3531;
 }
 
 html.dark .divide-stone-100 > :not([hidden]) ~ :not([hidden]),
