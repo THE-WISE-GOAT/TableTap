@@ -104,7 +104,7 @@ export function BillsView({ token, slug }: { token: string; slug: string }) {
         hint={`${openCount} awaiting settlement · cash, eSewa and Khalti reconcile here`}
         actions={
           <div className="flex items-center gap-2">
-            <label className="flex items-center gap-1.5 text-[11px] font-medium text-stone-600">
+            <label className="flex items-center gap-1.5 text-[12px] font-medium text-stone-600">
               <input
                 type="checkbox"
                 checked={includePaid}
@@ -152,7 +152,7 @@ export function BillsView({ token, slug }: { token: string; slug: string }) {
                       ? "Takeaway"
                       : (bill.table_label ?? `Table ${bill.table_number ?? "?"}`)}
                   </p>
-                  <p className="text-[11px] text-stone-500">
+                  <p className="text-[12px] text-stone-500">
                     {bill.mode === "takeaway"
                       ? bill.customer_name ||
                         bill.customer_phone ||
@@ -170,7 +170,7 @@ export function BillsView({ token, slug }: { token: string; slug: string }) {
                     {bill.status}
                   </Badge>
                   {bill.payment_method ? (
-                    <span className="text-[10px] text-stone-500">
+                    <span className="text-[11px] text-stone-500">
                       {METHOD_LABEL[bill.payment_method] ?? bill.payment_method}
                     </span>
                   ) : null}
@@ -180,7 +180,7 @@ export function BillsView({ token, slug }: { token: string; slug: string }) {
               <p className="mt-3 text-2xl font-black text-stone-900">
                 {formatNpr(bill.grand_total_npr)}
               </p>
-              <p className="text-[11px] text-stone-500">
+              <p className="text-[12px] text-stone-500">
                 {formatNpr(bill.subtotal_npr)} + {formatNpr(bill.service_charge_npr)}{" "}
                 service + {formatNpr(bill.vat_npr)} VAT
               </p>

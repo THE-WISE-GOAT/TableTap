@@ -65,6 +65,7 @@ export function StaffWorkspace({
   const notice = useStaffAuth((state) => state.notice);
   const signOut = useStaffAuth((state) => state.signOut);
   const updateUser = useStaffAuth((state) => state.updateUser);
+  const updateToken = useStaffAuth((state) => state.updateToken);
   const [view, setView] = useState<View>("kds");
   const [profileOpen, setProfileOpen] = useState(false);
 
@@ -163,7 +164,7 @@ export function StaffWorkspace({
                 <p className="truncate text-sm font-bold text-stone-900 dark:text-stone-100">
                   {session.restaurant.name}
                 </p>
-                <p className="text-[10px] text-stone-500">
+                <p className="text-[11px] text-stone-500">
                   {mode === "admin" ? "Owner console" : "Staff floor"} ·{" "}
                   <span className="font-semibold text-accent-600 dark:text-accent-400">
                     {session.restaurant.slug}
@@ -179,7 +180,7 @@ export function StaffWorkspace({
                 className="flex items-center gap-2 rounded-xl p-1 transition hover:bg-stone-100 dark:hover:bg-stone-800"
                 aria-label="Open your profile"
               >
-                <span className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full bg-brand-600 text-[11px] font-black text-white">
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full bg-brand-600 text-[12px] font-black text-white">
                   {mediaUrl(session.user.avatar_url ?? null) ? (
                     <img
                       src={mediaUrl(session.user.avatar_url ?? null) ?? ""}
@@ -194,7 +195,7 @@ export function StaffWorkspace({
                   <span className="block text-xs font-semibold text-stone-800 dark:text-stone-200">
                     {session.user.full_name}
                   </span>
-                  <span className="block text-[10px] text-stone-500">
+                  <span className="block text-[11px] text-stone-500">
                     {session.user.email}
                   </span>
                 </span>
@@ -205,7 +206,7 @@ export function StaffWorkspace({
               {mode === "staff" && session.user.role === "ADMIN" ? (
                 <Link
                   to={areaPath("admin")}
-                  className="rounded-lg border border-stone-300 px-2.5 py-1.5 text-[11px] font-semibold text-stone-700"
+                  className="rounded-lg border border-stone-300 px-2.5 py-1.5 text-[12px] font-semibold text-stone-700"
                 >
                   Owner
                 </Link>
@@ -213,7 +214,7 @@ export function StaffWorkspace({
               {mode === "admin" ? (
                 <Link
                   to={areaPath("staff")}
-                  className="rounded-lg border border-stone-300 px-2.5 py-1.5 text-[11px] font-semibold text-stone-700"
+                  className="rounded-lg border border-stone-300 px-2.5 py-1.5 text-[12px] font-semibold text-stone-700"
                 >
                   Staff view
                 </Link>
@@ -222,7 +223,7 @@ export function StaffWorkspace({
               <button
                 type="button"
                 onClick={() => signOut()}
-                className="rounded-lg px-2.5 py-1.5 text-[11px] font-semibold text-stone-500 hover:bg-stone-100"
+                className="rounded-lg px-2.5 py-1.5 text-[12px] font-semibold text-stone-500 hover:bg-stone-100"
               >
                 Sign out
               </button>
@@ -325,7 +326,13 @@ export function StaffWorkspace({
           };
         }}
         onChangePassword={async (currentPassword, newPassword) => {
-          await changeMyPassword(session.token, currentPassword, newPassword);
+          const result = await changeMyPassword(
+            session.token,
+            currentPassword,
+            newPassword,
+          );
+          // The change ends every other session; keep this tab signed in.
+          updateToken(result.access_token);
         }}
       />
     </div>

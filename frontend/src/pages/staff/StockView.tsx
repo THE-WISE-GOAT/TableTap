@@ -124,7 +124,7 @@ export function StockView({ token, slug }: { token: string; slug: string }) {
                   <span className="ml-2 font-normal text-stone-400">{item.name_ne}</span>
                 ) : null}
               </p>
-              <p className="text-[11px] text-stone-500">
+              <p className="text-[12px] text-stone-500">
                 {item.category_name} · {formatNpr(item.base_price_npr)}
               </p>
             </div>
@@ -142,7 +142,7 @@ export function StockView({ token, slug }: { token: string; slug: string }) {
         ))}
       </Card>
 
-      <p className="mt-3 text-[11px] text-stone-400">
+      <p className="mt-3 text-[12px] text-stone-400">
         Sold-out dishes disappear from the diner menu immediately; open carts keep
         the price they already quoted.
       </p>

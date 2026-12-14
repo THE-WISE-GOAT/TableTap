@@ -21,6 +21,7 @@ type AuthState = {
   signIn: (slug: string, email: string, password: string) => Promise<void>;
   adopt: (session: StaffSession) => void;
   updateUser: (user: Partial<StaffUser>) => void;
+  updateToken: (token: string) => void;
   signOut: (notice?: string) => void;
   clearNotice: () => void;
 };
@@ -80,6 +81,12 @@ export const useStaffAuth = create<AuthState>()(
                   user: { ...state.session.user, ...user },
                 },
               }
+            : {},
+        ),
+      updateToken: (token) =>
+        set((state) =>
+          state.session
+            ? { session: { ...state.session, token } }
             : {},
         ),
       signOut: (notice) => set({ session: null, notice: notice ?? null }),

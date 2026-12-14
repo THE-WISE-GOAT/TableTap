@@ -28,7 +28,7 @@ export function Badge({
 }) {
   return (
     <span
-      className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide ring-1 ring-inset ${TONES[tone]} ${className}`}
+      className={`inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide ring-1 ring-inset ${TONES[tone]} ${className}`}
     >
       {children}
     </span>
@@ -112,11 +112,11 @@ export function Field({
 }) {
   return (
     <label className={`block ${className}`}>
-      <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-stone-500">
+      <span className="mb-1 block text-[12px] font-semibold uppercase tracking-wide text-stone-500">
         {label}
       </span>
       {children}
-      {hint ? <span className="mt-1 block text-[10px] text-stone-400">{hint}</span> : null}
+      {hint ? <span className="mt-1 block text-[11px] text-stone-400">{hint}</span> : null}
     </label>
   );
 }
@@ -268,7 +268,10 @@ export function ErrorNote({
   onRetry?: () => void;
 }) {
   return (
-    <div className="flex items-start justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800">
+    <div
+      role="alert"
+      className="flex items-start justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800 dark:border-red-900 dark:bg-red-950/60 dark:text-red-200"
+    >
       <span>{message}</span>
       {onRetry ? (
         <button

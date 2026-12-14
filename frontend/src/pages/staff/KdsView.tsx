@@ -186,7 +186,10 @@ export function KdsView({ token, slug }: { token: string; slug: string }) {
     const url = `${API_BASE_URL}/api/staff/r/${encodeURIComponent(
       slug,
     )}/stream?token=${encodeURIComponent(token)}`;
-    const source = new EventSource(url);
+    let source: EventSource | null = null;
+    let reopen: number | null = null;
+    let failures = 0;
+    let disposed = false;
 
     const scheduleRefresh = () => {
       if (refreshTimer.current !== null) return;
@@ -196,18 +199,41 @@ export function KdsView({ token, slug }: { token: string; slug: string }) {
       }, 350);
     };
 
-    source.onopen = () => {
-      setLive("live");
-      void load(true);
+    const connect = () => {
+      if (disposed) return;
+      const stream = new EventSource(url);
+      source = stream;
+
+      stream.onopen = () => {
+        failures = 0;
+        setLive("live");
+        void load(true);
+      };
+      stream.onerror = () => {
+        setLive("polling");
+        failures += 1;
+        // An expired token never recovers by itself, so the browser would
+        // retry the 401 every 3 seconds forever. Stop it after a few tries and
+        // try a fresh connection later; the 10-second poll keeps the board
+        // correct while the stream is down.
+        if (failures >= 3) {
+          stream.close();
+          if (source === stream) source = null;
+          reopen = window.setTimeout(connect, 60_000);
+        }
+      };
+      stream.addEventListener("ready", scheduleRefresh);
+      stream.addEventListener("order.created", scheduleRefresh);
+      stream.addEventListener("order.status", scheduleRefresh);
     };
-    source.onerror = () => setLive("polling");
-    source.addEventListener("ready", scheduleRefresh);
-    source.addEventListener("order.created", scheduleRefresh);
-    source.addEventListener("order.status", scheduleRefresh);
+
+    connect();
 
     return () => {
+      disposed = true;
+      if (reopen !== null) window.clearTimeout(reopen);
       if (refreshTimer.current !== null) window.clearTimeout(refreshTimer.current);
-      source.close();
+      source?.close();
     };
   }, [slug, token, load]);
 
@@ -270,7 +296,7 @@ export function KdsView({ token, slug }: { token: string; slug: string }) {
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <span
-              className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wide ${
+              className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wide ${
                 live === "live"
                   ? "bg-emerald-50 text-emerald-700"
                   : live === "polling"
@@ -386,18 +412,18 @@ export function KdsView({ token, slug }: { token: string; slug: string }) {
                       ? "Takeaway"
                       : (order.table_label ?? `Table ${order.table_number ?? "?"}`)}
                   </p>
-                  <p className="text-[11px] text-stone-500">
+                  <p className="text-[12px] text-stone-500">
                     #{order.order_number} · {itemCount} item{itemCount === 1 ? "" : "s"} ·{" "}
                     {minutesAgo(order.created_at, now)}
                   </p>
                   {order.mode === "takeaway" && order.table_number ? null : (
-                    <p className="text-[10px] text-stone-400">
+                    <p className="text-[11px] text-stone-400">
                       {order.mode === "takeaway" ? "Pickup counter" : `Table ${order.table_number}`}
                     </p>
                   )}
                   {isTakeaway ? (
                     <div className="mt-1.5 space-y-1">
-                      <p className="text-[11px] font-semibold text-stone-700">
+                      <p className="text-[12px] font-semibold text-stone-700">
                         {order.customer_name ?? "Walk-in"}
                         {order.customer_phone ? ` · ${order.customer_phone}` : ""}
                       </p>
@@ -413,7 +439,7 @@ export function KdsView({ token, slug }: { token: string; slug: string }) {
                               ? "Payment pending"
                               : "Unpaid"}
                         </Badge>
-                        <span className="text-[11px] font-bold text-stone-800">
+                        <span className="text-[12px] font-bold text-stone-800">
                           {paid || paymentPending
                             ? `Total ${formatNpr(order.grand_total_npr)}`
                             : `Collect ${amountDue}`}
@@ -430,22 +456,22 @@ export function KdsView({ token, slug }: { token: string; slug: string }) {
               {allergy.length > 0 || lactose || lowSugar || order.notes ? (
                 <div className="mt-2 space-y-1">
                   {allergy.length > 0 ? (
-                    <p className="rounded-lg bg-red-600 px-2.5 py-1.5 text-[11px] font-bold uppercase tracking-wide text-white">
+                    <p className="rounded-lg bg-red-600 px-2.5 py-1.5 text-[12px] font-bold uppercase tracking-wide text-white">
                       ⚠ Allergy — {allergy.join(", ")}
                     </p>
                   ) : null}
                   {lactose ? (
-                    <p className="rounded-lg bg-amber-400 px-2.5 py-1.5 text-[11px] font-bold uppercase tracking-wide text-amber-950">
+                    <p className="rounded-lg bg-amber-400 px-2.5 py-1.5 text-[12px] font-bold uppercase tracking-wide text-amber-950">
                       Lactose-free instruction
                     </p>
                   ) : null}
                   {lowSugar ? (
-                    <p className="rounded-lg bg-amber-400 px-2.5 py-1.5 text-[11px] font-bold uppercase tracking-wide text-amber-950">
+                    <p className="rounded-lg bg-amber-400 px-2.5 py-1.5 text-[12px] font-bold uppercase tracking-wide text-amber-950">
                       Low sugar / diabetic instruction
                     </p>
                   ) : null}
                   {order.notes ? (
-                    <p className="rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-[11px] text-amber-900">
+                    <p className="rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-[12px] text-amber-900">
                       Order note: {order.notes}
                     </p>
                   ) : null}
@@ -463,7 +489,7 @@ export function KdsView({ token, slug }: { token: string; slug: string }) {
                         {line.name}
                       </p>
                       {line.modifiers.length > 0 ? (
-                        <p className="text-[11px] text-stone-500">
+                        <p className="text-[12px] text-stone-500">
                           {line.modifiers.join(" · ")}
                         </p>
                       ) : null}
