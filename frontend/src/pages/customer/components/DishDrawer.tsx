@@ -159,7 +159,7 @@ export function DishDrawer({
         <div className="space-y-2">
           <div className="flex items-center justify-between gap-3">
             <div>
-              <p className="text-[11px] text-stone-500">
+              <p className="text-[12px] text-stone-500">
                 {quantity} × {formatPaisa(unitPaisa)}
               </p>
               <p className="text-lg font-bold text-stone-900">{formatPaisa(totalPaisa)}</p>
@@ -174,7 +174,7 @@ export function DishDrawer({
             </button>
           </div>
           {missing.length > 0 ? (
-            <p className="text-[11px] font-medium text-amber-700">
+            <p className="text-[12px] font-medium text-amber-700">
               {t("chooseOne")}: {missing.map((group) => group.name).join(", ")}
             </p>
           ) : null}
@@ -378,12 +378,12 @@ function SectionHeading({
       <h3 className="text-xs font-semibold uppercase tracking-wide text-stone-700">
         {title}
         {required ? (
-          <span className="ml-1.5 rounded bg-brand-50 px-1 py-0.5 text-[9px] font-semibold normal-case tracking-normal text-brand-700">
+          <span className="ml-1.5 rounded bg-brand-50 px-1 py-0.5 text-[10px] font-semibold normal-case tracking-normal text-brand-700">
             {requiredLabel}
           </span>
         ) : null}
       </h3>
-      {hint ? <span className="text-[10px] text-stone-400">{hint}</span> : null}
+      {hint ? <span className="text-[11px] text-stone-400">{hint}</span> : null}
     </div>
   );
 }
