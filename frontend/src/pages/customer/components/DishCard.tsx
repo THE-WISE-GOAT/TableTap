@@ -63,11 +63,11 @@ export function DishCard({ item, lang, dataSaver, onOpen }: DishCardProps) {
 
           <div className="mt-2 flex items-center justify-between gap-2">
             {!item.is_available ? (
-              <span className="rounded-full bg-stone-100 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-stone-500 dark:bg-stone-800 dark:text-stone-400">
+              <span className="rounded-full bg-stone-100 px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-stone-500 dark:bg-stone-800 dark:text-stone-400">
                 {t("soldOut")}
               </span>
             ) : (
-              <span className="inline-flex min-w-0 items-center gap-1 text-[11px] text-stone-400">
+              <span className="inline-flex min-w-0 items-center gap-1 text-[12px] text-stone-400">
                 {item.modifier_groups.length > 0 ? (
                   <>
                     <svg viewBox="0 0 16 16" className="h-3 w-3 shrink-0" fill="none" aria-hidden="true">
