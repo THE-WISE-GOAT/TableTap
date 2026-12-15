@@ -91,6 +91,7 @@ async def get_context(
                 RestaurantTable.restaurant_id == restaurant.id,
                 RestaurantTable.qr_token == token,
                 RestaurantTable.is_active.is_(True),
+                RestaurantTable.is_takeaway.is_(False),
             )
         )
         if table_row is None:
