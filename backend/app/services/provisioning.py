@@ -286,10 +286,12 @@ async def sync_template_menu(
             # drink or dessert that does not support it.
             menu_item.spice_customizable = item_spec.spice
             assigned = [groups[name] for name in item_spec.groups if name in groups]
+            # Keep every add-on group the catalog lists; drop only the spice
+            # group when the dish is not marked spicy.
             menu_item.modifier_groups = [
                 group
                 for group in assigned
-                if is_spice_group(group.name) == item_spec.spice
+                if item_spec.spice or not is_spice_group(group.name)
             ]
     await session.flush()
 
