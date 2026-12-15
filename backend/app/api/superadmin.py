@@ -16,7 +16,7 @@ from decimal import Decimal
 from typing import Literal
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -24,7 +24,7 @@ from sqlalchemy.orm import selectinload
 from starlette.concurrency import run_in_threadpool
 
 from app.api.deps import SuperadminContext, require_superadmin
-from app.api.upload_utils import read_image_upload
+from app.api.upload_utils import save_avatar
 from app.core.security import (
     create_access_token,
     create_superadmin_token,
@@ -53,7 +53,7 @@ from app.schemas_saas import (
     plan_out,
     subscription_summary,
 )
-from app.services.images import ImageError, process_avatar
+
 from app.services.provisioning import provision_starter_pack
 
 router = APIRouter(prefix="/api/superadmin", tags=["superadmin"])
@@ -93,6 +93,14 @@ class SuperadminProfileIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     full_name: str = Field(min_length=1, max_length=120)
+
+    @field_validator("full_name")
+    @classmethod
+    def _strip_name(cls, value: str) -> str:
+        name = value.strip()
+        if not name:
+            raise ValueError("Enter a display name")
+        return name
 
 
 class SuperadminPasswordIn(BaseModel):
@@ -328,7 +336,9 @@ async def login(
         )
 
     token, expires_in = create_superadmin_token(
-        admin_id=admin.id, email=admin.email
+        admin_id=admin.id,
+        email=admin.email,
+        token_version=admin.token_version,
     )
     return SuperadminLoginOut(
         access_token=token, expires_in=expires_in, admin=_admin_out(admin)
@@ -351,7 +361,7 @@ async def update_profile(
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED, detail="Not authenticated"
         )
-    admin.full_name = payload.full_name.strip()
+    admin.full_name = payload.full_name
     await session.commit()
     await session.refresh(admin)
     return _admin_out(admin)
@@ -362,7 +372,7 @@ async def change_password(
     payload: SuperadminPasswordIn,
     ctx: SuperadminContext = Depends(require_superadmin),
     session: AsyncSession = Depends(get_session),
-) -> dict[str, str]:
+) -> dict[str, str | int]:
     admin = await session.get(PlatformAdmin, ctx.admin.id)
     if admin is None:
         raise HTTPException(
@@ -378,9 +388,21 @@ async def change_password(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Choose a password that is different from the current one",
         )
+    # A password change ends every other session; re-issue this one so the
+    # operator is not signed out in the tab they just used.
+    version = admin.token_version + 1
     admin.password_hash = hash_password(payload.new_password)
+    admin.token_version = version
     await session.commit()
-    return {"message": "Password changed."}
+
+    token, expires_in = create_superadmin_token(
+        admin_id=ctx.admin.id, email=ctx.admin.email, token_version=version
+    )
+    return {
+        "message": "Password changed. Other devices must sign in again.",
+        "access_token": token,
+        "expires_in": expires_in,
+    }
 
 
 @router.post("/auth/avatar", response_model=SuperadminOut)
@@ -389,26 +411,7 @@ async def upload_avatar(
     ctx: SuperadminContext = Depends(require_superadmin),
     session: AsyncSession = Depends(get_session),
 ) -> SuperadminOut:
-    data = await read_image_upload(file)
-    try:
-        url = await run_in_threadpool(
-            process_avatar,
-            data=data,
-            content_type=file.content_type,
-            owner_id=ctx.admin.id,
-        )
-    except ImageError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)
-        ) from exc
-    except OSError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=(
-                "The profile picture could not be saved. Check that the "
-                "uploads folder is writable."
-            ),
-        ) from exc
+    url = await save_avatar(file=file, owner_id=ctx.admin.id)
 
     admin = await session.get(PlatformAdmin, ctx.admin.id)
     if admin is None:
@@ -600,6 +603,7 @@ async def reset_admin_password(
             detail="This restaurant has no admin account",
         )
     admin.hashed_password = hash_password(payload.new_password)
+    admin.token_version += 1
     await session.commit()
     return AdminPasswordResetOut(
         message=f"Admin password reset for {restaurant.name.rstrip('.')}.",
@@ -653,6 +657,7 @@ async def update_restaurant_status(
                 detail="This restaurant has no admin account",
             )
         admin.hashed_password = hash_password(payload.admin_password)
+        admin.token_version += 1
 
     await session.commit()
 
@@ -901,7 +906,10 @@ async def demo_admin_token(
         )
 
     token, expires_in = create_access_token(
-        user_id=admin.id, restaurant_id=admin.restaurant_id, role=admin.role
+        user_id=admin.id,
+        restaurant_id=admin.restaurant_id,
+        role=admin.role,
+        token_version=admin.token_version,
     )
     return DemoAdminTokenOut(
         access_token=token,

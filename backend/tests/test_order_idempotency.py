@@ -79,6 +79,10 @@ async def menu() -> SimpleNamespace:
 def _payload(menu: SimpleNamespace, key: str | None) -> dict:
     payload: dict = {
         "mode": "takeaway",
+        # Takeaway now needs a reachable contact; a checkout without one is
+        # rejected by the schema before the handler runs.
+        "customer_name": "Test Guest",
+        "customer_phone": "9812345678",
         "items": [{"menu_item_id": str(menu.item_id), "quantity": 2}],
     }
     if key is not None:

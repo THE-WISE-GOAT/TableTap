@@ -140,7 +140,7 @@ export function AnalyticsView({ token, slug }: { token: string; slug: string }) 
               <h2 className="text-sm font-bold text-stone-900">
                 Dine-in vs takeaway
               </h2>
-              <p className="text-[11px] text-stone-500">
+              <p className="text-[12px] text-stone-500">
                 {dineInShare}% dine-in · {100 - dineInShare}% takeaway
               </p>
             </div>
@@ -176,7 +176,7 @@ export function AnalyticsView({ token, slug }: { token: string; slug: string }) 
             ) : (
               <table className="mt-2 w-full text-sm">
                 <thead>
-                  <tr className="border-b border-stone-100 text-left text-[10px] uppercase tracking-wide text-stone-400">
+                  <tr className="border-b border-stone-100 text-left text-[11px] uppercase tracking-wide text-stone-400">
                     <th className="py-1.5 font-semibold">#</th>
                     <th className="py-1.5 font-semibold">Dish</th>
                     <th className="py-1.5 text-right font-semibold">Qty</th>
@@ -230,11 +230,11 @@ function Metric({
 }) {
   return (
     <Card className="p-4">
-      <p className="text-[10px] font-semibold uppercase tracking-wide text-stone-400">
+      <p className="text-[11px] font-semibold uppercase tracking-wide text-stone-400">
         {label}
       </p>
       <p className="mt-1 text-2xl font-black text-stone-900">{value}</p>
-      <p className="mt-0.5 text-[10px] text-stone-500">{hint}</p>
+      <p className="mt-0.5 text-[11px] text-stone-500">{hint}</p>
     </Card>
   );
 }

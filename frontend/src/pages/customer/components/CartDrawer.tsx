@@ -5,8 +5,10 @@ import {
   subscriptionBlock,
   type OrderPayload,
 } from "../../../lib/api";
+import { requestNotificationPermission, unlockAlerts } from "../../../lib/alerts";
 import { formatPaisa } from "../../../lib/money";
 import { translate, type Lang } from "../../../lib/i18n";
+import { isValidNepaliMobile, normalizeNepaliMobile } from "../../../lib/phone";
 import { cartTotalPaisa, useCartStore } from "../../../store/cart";
 import { useSessionStore } from "../../../store/session";
 import { useOutboxStore } from "../../../store/outbox";
@@ -21,8 +23,26 @@ type CartDrawerProps = {
   mode: "dine_in" | "takeaway";
   tableToken: string | null;
   lang: Lang;
+  /** Rates from the menu context; the server still computes the real bill. */
+  vatPercent?: string;
+  servicePercent?: string;
   onSent: (sessionId: string | null) => void;
 };
+
+/**
+ * Percent of an integer paisa amount, rounded half-up.
+ *
+ * The rate arrives as an exact decimal string ("13.00"), so this never turns
+ * a displayed price into a float. The backend still computes the real bill.
+ */
+function percentOfPaisa(amount: number, percent: string): number {
+  const match = /^(\d+)(?:\.(\d{1,2}))?$/.exec(percent.trim());
+  const basis = match
+    ? Number(match[1]) * 100 + Number(((match[2] ?? "") + "00").slice(0, 2))
+    : Math.round(Number(percent) * 100);
+  if (!Number.isFinite(basis) || basis <= 0) return 0;
+  return Math.floor((amount * basis + 5_000) / 10_000);
+}
 
 /**
  * A UUID for one cart submission. The same key is reused when the cart is
@@ -55,6 +75,8 @@ export function CartDrawer({
   mode,
   tableToken,
   lang,
+  vatPercent,
+  servicePercent,
   onSent,
 }: CartDrawerProps) {
   const lines = useCartStore((state) => state.lines);
@@ -69,23 +91,55 @@ export function CartDrawer({
   const [customerPhone, setCustomerPhone] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [showErrors, setShowErrors] = useState(false);
   const t = (key: Parameters<typeof translate>[1]) => translate(lang, key);
   // The key follows the exact payload: an unchanged cart retried after a
   // timeout keeps the same key, while an edited cart starts a new attempt.
   const submission = useRef<{ signature: string; key: string } | null>(null);
 
   const totalPaisa = cartTotalPaisa(lines);
+  const servicePaisa = percentOfPaisa(totalPaisa, servicePercent ?? "0");
+  // VAT is charged on the subtotal plus the service charge, like the server.
+  const vatPaisa = percentOfPaisa(totalPaisa + servicePaisa, vatPercent ?? "0");
+  const estimatePaisa = totalPaisa + servicePaisa + vatPaisa;
+
+  // Takeaway needs a reachable contact: the counter calls this number when
+  // the food is ready. Dine-in keeps both fields optional.
+  const nameError =
+    mode === "takeaway" && showErrors && customerName.trim().length < 2
+      ? t("nameRequired")
+      : null;
+  const phoneError =
+    mode === "takeaway" && showErrors && !isValidNepaliMobile(customerPhone)
+      ? t("phoneInvalid")
+      : null;
+  const contactValid =
+    mode !== "takeaway" ||
+    (customerName.trim().length >= 2 && isValidNepaliMobile(customerPhone));
 
   async function send() {
     if (lines.length === 0 || busy) return;
+    setShowErrors(true);
+    if (!contactValid) return;
+
+    // This runs inside the tap: it is the browser's window to allow sound and
+    // notifications before the network call.
+    unlockAlerts();
+    if (mode === "takeaway") void requestNotificationPermission();
+
     setBusy(true);
     setError(null);
+
+    const phone =
+      mode === "takeaway"
+        ? normalizeNepaliMobile(customerPhone)
+        : customerPhone.trim() || null;
 
     const payload: OrderPayload = {
       mode,
       table_token: mode === "dine_in" ? tableToken : null,
       customer_name: customerName.trim() || null,
-      customer_phone: customerPhone.trim() || null,
+      customer_phone: phone,
       items: lines.map((line) => ({
         menu_item_id: line.menuItemId,
         quantity: line.quantity,
@@ -169,10 +223,45 @@ export function CartDrawer({
       subtitle={`${lines.reduce((sum, line) => sum + line.quantity, 0)} ${t("items")}`}
       footer={
         <div className="space-y-2">
-          <div className="flex items-center justify-between text-sm">
-            <span className="text-stone-500">{t("total")}</span>
-            <span className="text-lg font-bold text-stone-900">{formatPaisa(totalPaisa)}</span>
-          </div>
+          <dl className="space-y-1 rounded-xl bg-stone-50 px-3 py-2.5 text-xs dark:bg-stone-800/60">
+            <div className="flex justify-between">
+              <dt className="text-stone-500">{t("subtotal")}</dt>
+              <dd className="font-medium text-stone-800 dark:text-stone-200">
+                {formatPaisa(totalPaisa)}
+              </dd>
+            </div>
+            {servicePaisa > 0 ? (
+              <div className="flex justify-between">
+                <dt className="text-stone-500">
+                  {t("serviceCharge")} {Number(servicePercent)}%
+                </dt>
+                <dd className="font-medium text-stone-800 dark:text-stone-200">
+                  {formatPaisa(servicePaisa)}
+                </dd>
+              </div>
+            ) : null}
+            {vatPaisa > 0 ? (
+              <div className="flex justify-between">
+                <dt className="text-stone-500">
+                  {t("vat")} {Number(vatPercent)}%
+                </dt>
+                <dd className="font-medium text-stone-800 dark:text-stone-200">
+                  {formatPaisa(vatPaisa)}
+                </dd>
+              </div>
+            ) : null}
+            <div className="flex items-center justify-between border-t border-stone-200 pt-1.5 dark:border-stone-700">
+              <dt className="font-semibold text-stone-800 dark:text-stone-100">
+                {t("total")}
+              </dt>
+              <dd className="text-lg font-bold text-brand-700 dark:text-brand-300">
+                {formatPaisa(estimatePaisa)}
+              </dd>
+            </div>
+          </dl>
+          <p className="text-center text-[11px] text-stone-400">
+            Includes VAT and service. The bill is final once the kitchen sends it.
+          </p>
           <button
             type="button"
             onClick={() => void send()}
@@ -182,14 +271,21 @@ export function CartDrawer({
             {busy ? t("sending") : online ? t("sendToKitchen") : t("offlineQueued")}
           </button>
           {!online ? (
-            <p className="text-center text-[11px] text-amber-700">{t("queuedNotice")}</p>
+            <p className="text-center text-[12px] text-amber-700">{t("queuedNotice")}</p>
           ) : null}
           {error ? (
-            <p className="text-center text-[11px] font-medium text-red-700">{error}</p>
+            <p className="text-center text-[12px] font-medium text-red-700">{error}</p>
           ) : null}
         </div>
       }
     >
+      <div
+        className={
+          mode === "takeaway"
+            ? "sm:grid sm:grid-cols-[minmax(0,1fr)_300px] sm:items-start sm:gap-6"
+            : undefined
+        }
+      >
       {lines.length === 0 ? (
         <p className="py-10 text-center text-sm text-stone-500">{t("emptyCart")}</p>
       ) : (
@@ -205,12 +301,12 @@ export function CartDrawer({
                     {formatPaisa(line.unitPaisa * line.quantity)}
                   </p>
                 </div>
-                <p className="mt-0.5 text-[11px] text-stone-500">
+                <p className="mt-0.5 text-[12px] text-stone-500">
                   {line.quantity} × {formatPaisa(line.unitPaisa)}
                   {line.optionLabels.length > 0 ? ` · ${line.optionLabels.join(", ")}` : ""}
                 </p>
                 {line.notes ? (
-                  <p className="mt-1 text-[11px] italic text-stone-400">“{line.notes}”</p>
+                  <p className="mt-1 text-[12px] italic text-stone-400">“{line.notes}”</p>
                 ) : null}
               </div>
               <button
@@ -235,27 +331,79 @@ export function CartDrawer({
       )}
 
       {mode === "takeaway" ? (
-        <section className="mt-4 space-y-2 rounded-xl bg-stone-50 p-3">
-          <p className="text-[11px] font-semibold uppercase tracking-wide text-stone-500">
-            {t("takeaway")}
+        <section className="mt-4 space-y-2.5 rounded-xl bg-stone-50 p-3 sm:mt-3">
+          <div className="flex items-baseline justify-between gap-2">
+            <p className="text-[12px] font-semibold uppercase tracking-wide text-stone-500">
+              {t("pickupContact")}
+            </p>
+            <p className="text-[11px] font-medium text-red-600">
+              {t("requiredField")}
+            </p>
+          </div>
+
+          <label className="block">
+            <span className="mb-1 block text-[12px] font-medium text-stone-600">
+              {t("fullName")} <span className="text-red-600">*</span>
+            </span>
+            <input
+              value={customerName}
+              onChange={(event) => setCustomerName(event.target.value.slice(0, 120))}
+              maxLength={120}
+              autoComplete="name"
+              required
+              placeholder="Sita Sharma"
+              aria-label={t("fullName")}
+              aria-invalid={Boolean(nameError)}
+              className={`w-full rounded-lg border bg-white px-3 py-2 text-sm outline-none focus:border-brand-500 ${
+                nameError ? "border-red-400" : "border-stone-200"
+              }`}
+            />
+            {nameError ? (
+              <p className="mt-1 text-[11px] font-medium text-red-700">{nameError}</p>
+            ) : null}
+          </label>
+
+          <label className="block">
+            <span className="mb-1 block text-[12px] font-medium text-stone-600">
+              {t("mobileNumber")} <span className="text-red-600">*</span>
+            </span>
+            <input
+              value={customerPhone}
+              onChange={(event) => setCustomerPhone(event.target.value.slice(0, 20))}
+              onBlur={() => {
+                const normalized = normalizeNepaliMobile(customerPhone);
+                if (normalized) setCustomerPhone(normalized);
+              }}
+              inputMode="tel"
+              autoComplete="tel"
+              required
+              maxLength={20}
+              placeholder="9812345678"
+              aria-label={t("mobileNumber")}
+              aria-invalid={Boolean(phoneError)}
+              className={`w-full rounded-lg border bg-white px-3 py-2 text-sm outline-none focus:border-brand-500 ${
+                phoneError ? "border-red-400" : "border-stone-200"
+              }`}
+            />
+            {phoneError ? (
+              <p className="mt-1 text-[11px] font-medium text-red-700">{phoneError}</p>
+            ) : (
+              <p className="mt-1 text-[11px] text-stone-400">
+                {lang === "ne"
+                  ? "१० अंक। +977 वा 0 अगाडि भए पनि हुन्छ।"
+                  : "10 digits. A +977 or leading 0 prefix is accepted."}
+              </p>
+            )}
+          </label>
+
+          <p className="text-[11px] leading-relaxed text-stone-400">
+            {lang === "ne"
+              ? "अर्डर तयार हुँदा यही स्क्रिनमा खबर गर्नेछौं।"
+              : "We alert you here when your order is ready for pickup."}
           </p>
-          <input
-            value={customerName}
-            onChange={(event) => setCustomerName(event.target.value.slice(0, 120))}
-            placeholder="Name (optional)"
-            aria-label="Name"
-            className="w-full rounded-lg border border-stone-200 bg-white px-3 py-2 text-sm outline-none focus:border-brand-500"
-          />
-          <input
-            value={customerPhone}
-            onChange={(event) => setCustomerPhone(event.target.value.slice(0, 24))}
-            inputMode="tel"
-            placeholder="Phone (optional)"
-            aria-label="Phone"
-            className="w-full rounded-lg border border-stone-200 bg-white px-3 py-2 text-sm outline-none focus:border-brand-500"
-          />
         </section>
       ) : null}
+      </div>
     </Sheet>
   );
 }

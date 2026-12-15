@@ -163,7 +163,7 @@ export function ModifierBuilderView({
             />
           </Field>
           <div className="flex items-center gap-3 pb-1">
-            <label className="flex items-center gap-1.5 text-[11px] font-medium text-stone-700">
+            <label className="flex items-center gap-1.5 text-[12px] font-medium text-stone-700">
               <input
                 type="checkbox"
                 checked={form.required}
@@ -229,7 +229,7 @@ export function ModifierBuilderView({
                 />
               ))}
               {group.options.length === 0 ? (
-                <li className="py-2 text-[11px] text-stone-400">
+                <li className="py-2 text-[12px] text-stone-400">
                   No options yet.
                 </li>
               ) : null}
@@ -327,7 +327,7 @@ function OptionRow({
           className="min-w-0 flex-1 rounded-lg border border-stone-200 px-2 py-1 text-xs"
         />
         <div className="relative w-24 shrink-0">
-          <span className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-[10px] text-stone-400">
+          <span className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-[11px] text-stone-400">
             +रू
           </span>
           <input
@@ -348,7 +348,7 @@ function OptionRow({
           onClick={() => void toggle("is_default")}
           disabled={busy}
           title="Default option"
-          className={`rounded-lg px-1.5 py-1 text-[10px] font-bold ${
+          className={`rounded-lg px-1.5 py-1 text-[11px] font-bold ${
             option.is_default
               ? "bg-brand-600 text-white"
               : "bg-stone-100 text-stone-500"
@@ -361,7 +361,7 @@ function OptionRow({
           onClick={() => void toggle("is_available")}
           disabled={busy}
           title="Availability"
-          className={`rounded-lg px-1.5 py-1 text-[10px] font-bold ${
+          className={`rounded-lg px-1.5 py-1 text-[11px] font-bold ${
             option.is_available
               ? "bg-emerald-50 text-emerald-700"
               : "bg-red-50 text-red-700"
@@ -374,13 +374,13 @@ function OptionRow({
           onClick={() => void remove()}
           disabled={busy}
           aria-label={`Delete ${option.name}`}
-          className="rounded-lg px-1.5 py-1 text-[11px] font-bold text-stone-400 hover:text-red-600"
+          className="rounded-lg px-1.5 py-1 text-[12px] font-bold text-stone-400 hover:text-red-600"
         >
           ×
         </button>
       </div>
       {error ? (
-        <p className="mt-1 text-[10px] font-medium text-red-700">{error}</p>
+        <p className="mt-1 text-[11px] font-medium text-red-700">{error}</p>
       ) : null}
     </li>
   );
@@ -451,7 +451,7 @@ function AddOption({
         </Button>
       </div>
       {error ? (
-        <p className="mt-1 text-[10px] font-medium text-red-700">{error}</p>
+        <p className="mt-1 text-[11px] font-medium text-red-700">{error}</p>
       ) : null}
     </div>
   );

@@ -41,6 +41,7 @@ def create_access_token(
     user_id: uuid.UUID,
     restaurant_id: uuid.UUID,
     role: UserRole,
+    token_version: int = 0,
     scope: str = "staff",
 ) -> tuple[str, int]:
     """Return ``(token, expires_in_seconds)``."""
@@ -50,6 +51,7 @@ def create_access_token(
         "sub": str(user_id),
         "restaurant_id": str(restaurant_id),
         "role": role.value,
+        "ver": token_version,
         "scope": scope,
         "iat": int(now.timestamp()),
         "exp": int((now + timedelta(seconds=expires_in)).timestamp()),
@@ -58,7 +60,7 @@ def create_access_token(
 
 
 def create_superadmin_token(
-    *, admin_id: uuid.UUID, email: str
+    *, admin_id: uuid.UUID, email: str, token_version: int = 0
 ) -> tuple[str, int]:
     """A platform-operator token: ``scope=superadmin`` and no tenant claims.
 
@@ -70,6 +72,7 @@ def create_superadmin_token(
     payload: dict[str, Any] = {
         "sub": str(admin_id),
         "email": email,
+        "ver": token_version,
         "scope": "superadmin",
         "iat": int(now.timestamp()),
         "exp": int((now + timedelta(seconds=expires_in)).timestamp()),

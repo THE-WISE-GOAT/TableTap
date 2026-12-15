@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any
 
+from app.core.menu_spec import is_spice_group
 from app.core.money import NPR_QUANTUM, percent_of_npr, quantize_npr
 from app.models import MenuItem, ModifierOption, SelectionType
 
@@ -46,11 +47,6 @@ def price_line(
     if not item.is_available:
         raise PricingError(f"'{item.name}' is not available right now")
 
-    if spice is not None:
-        spice = spice.strip()[:40]
-        if spice and not item.spice_customizable:
-            raise PricingError(f"'{item.name}' does not take a spice selection")
-
     requested = list(dict.fromkeys(option_ids))  # de-duplicate, keep order
     if len(requested) != len(option_ids):
         raise PricingError("Duplicate modifier option in a line")
@@ -66,6 +62,33 @@ def price_line(
         raise PricingError(
             "Unknown modifier option for this item: " + ", ".join(unknown)
         )
+
+    # The heat level is one choice in the item's spice group. Accept it by name
+    # as well as by option id, check it against this item's own group, and add
+    # its price delta exactly once. A client cannot invent a heat level for a
+    # dish that does not take one.
+    spice = (spice or "").strip()[:40] or None
+    spice_group = next(
+        (group for group in item.modifier_groups if is_spice_group(group.name)),
+        None,
+    )
+    if spice is not None:
+        # The attached group is the source of truth; the item flag is derived.
+        if spice_group is None or not item.spice_customizable:
+            raise PricingError(f"'{item.name}' does not take a spice selection")
+        matches = [
+            option
+            for option in spice_group.options
+            if option.name.strip().lower() == spice.lower()
+        ]
+        if not matches:
+            raise PricingError(f"'{spice}' is not a spice option for '{item.name}'")
+        chosen_spice = matches[0]
+        if not chosen_spice.is_available:
+            raise PricingError(f"Modifier '{chosen_spice.name}' is not available")
+        spice = chosen_spice.name
+        if chosen_spice.id not in requested:
+            requested.append(chosen_spice.id)
 
     chosen_by_group: dict[uuid.UUID, list[ModifierOption]] = {}
     for option_id in requested:
@@ -86,17 +109,25 @@ def price_line(
         if group.is_required and not chosen:
             raise PricingError(f"'{group.name}' is required")
 
+    # When the heat level arrived only as an option id, freeze its label too.
+    if spice is None and spice_group is not None:
+        picked = chosen_by_group.get(spice_group.id) or []
+        if picked:
+            spice = picked[0].name
+
     modifiers: list[dict[str, str]] = []
     unit_price = Decimal(item.base_price_npr)
     for option_id in requested:
         group, option = allowed[option_id]
-        modifiers.append(
-            {
-                "group": group.name,
-                "name": option.name,
-                "price_delta_npr": _money(option.price_delta_npr),
-            }
-        )
+        # The spice group is already frozen as ``spice``; list it once.
+        if group is not spice_group:
+            modifiers.append(
+                {
+                    "group": group.name,
+                    "name": option.name,
+                    "price_delta_npr": _money(option.price_delta_npr),
+                }
+            )
         unit_price += Decimal(option.price_delta_npr)
 
     unit_price = quantize_npr(unit_price)

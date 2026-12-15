@@ -11,6 +11,7 @@ import {
   forgetPendingPayment,
   readPendingPayment,
 } from "../../lib/pendingPayment";
+import { useCartStore } from "../../store/cart";
 import { useSessionStore } from "../../store/session";
 
 /**
@@ -206,6 +207,7 @@ export function PaymentReturnPage({ outcome }: { outcome: "success" | "failure" 
       // session should survive into the next diner's visit.
       forgetPendingPayment(billId);
       useSessionStore.getState().clear();
+      useCartStore.getState().clear();
       setVerification({ kind: "paid", bill });
     } catch (error) {
       if (!alive.current) return;
@@ -283,7 +285,7 @@ export function PaymentReturnPage({ outcome }: { outcome: "success" | "failure" 
           ) : null}
         </dl>
 
-        <p className="mt-4 break-all rounded-lg bg-stone-100 px-3 py-2 font-mono text-[10px] text-stone-500">
+        <p className="mt-4 break-all rounded-lg bg-stone-100 px-3 py-2 font-mono text-[11px] text-stone-500">
           Bill {bill.id}
         </p>
 

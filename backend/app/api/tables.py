@@ -36,6 +36,7 @@ class TableOut(BaseModel):
     table_number: str
     label: str | None
     is_active: bool
+    is_takeaway: bool = False
     qr_token: str
     customer_url: str
 
@@ -62,6 +63,7 @@ def _table_out(restaurant: Restaurant, table: RestaurantTable) -> TableOut:
         table_number=table.table_number,
         label=table.label,
         is_active=table.is_active,
+        is_takeaway=table.is_takeaway,
         qr_token=table.qr_token,
         customer_url=customer_url(restaurant, table),
     )

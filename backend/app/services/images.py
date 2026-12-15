@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import base64
 import shutil
+import time
 from dataclasses import dataclass
 from io import BytesIO
 from pathlib import Path
@@ -75,7 +76,12 @@ def _prepare(data: bytes) -> Image.Image:
             else:
                 image = image.copy()
             return image
-    except (UnidentifiedImageError, OSError, Image.DecompressionBombError) as exc:
+    except (
+        UnidentifiedImageError,
+        OSError,
+        SyntaxError,
+        Image.DecompressionBombError,
+    ) as exc:
         raise ImageError("The file is not a readable image") from exc
 
 
@@ -140,6 +146,61 @@ def process_and_store_image(
         large_url=f"{base}/large.webp",
         blur_data_url=blur,
     )
+
+
+AVATAR_SIZE = 256
+AVATAR_QUALITY = 80
+# A 5 MB compressed file can still decode to a huge canvas. Small photos of
+# people are far below this, so reject the bomb before resizing it.
+AVATAR_MAX_PIXELS = 50_000_000
+
+
+def process_avatar(
+    *,
+    data: bytes,
+    content_type: str | None,
+    owner_id: UUID,
+    root: str | Path | None = None,
+) -> str:
+    """Store one square 256 px WebP profile picture and return its URL.
+
+    The URL carries a version query because the filename is stable and
+    ``/uploads`` is served with a long immutable cache. A new photo therefore
+    gets a new URL, and an old one never changes.
+    """
+    if _normalise_mime(content_type) not in ALLOWED_IMAGE_TYPES:
+        raise ImageError("Upload a JPEG, PNG or WebP image")
+    if not data:
+        raise ImageError("The uploaded file is empty")
+    if len(data) > MAX_UPLOAD_BYTES:
+        raise ImageError("Images must be 5 MB or smaller")
+
+    image = _prepare(data)
+    if image.width * image.height > AVATAR_MAX_PIXELS:
+        raise ImageError("The image is too large; use a photo under 50 megapixels")
+    side = min(image.width, image.height)
+    left = (image.width - side) // 2
+    top = (image.height - side) // 2
+    square = image.crop((left, top, left + side, top + side)).resize(
+        (AVATAR_SIZE, AVATAR_SIZE), Image.LANCZOS
+    )
+    if square.mode == "RGBA":
+        canvas = Image.new("RGB", square.size, (255, 255, 255))
+        canvas.paste(square, mask=square.split()[3])
+        square = canvas
+
+    payload = _webp_bytes(square, quality=AVATAR_QUALITY)
+    root_path = Path(root if root is not None else settings.uploads_root)
+    directory = root_path / "avatars" / str(owner_id)
+    directory.mkdir(parents=True, exist_ok=True)
+    target = directory / "avatar.webp"
+    temp = directory / f".avatar.{time.time_ns()}.tmp"
+    temp.write_bytes(payload)
+    temp.replace(target)
+
+    # Nanoseconds, not seconds: two uploads in the same second must not share
+    # a URL, because /uploads is cached as immutable.
+    return f"{UPLOADS_URL_PREFIX}/avatars/{owner_id}/avatar.webp?v={time.time_ns()}"
 
 
 def delete_item_images(

@@ -164,7 +164,7 @@ export function SettingsView({ token, slug }: { token: string; slug: string }) {
       <div className="grid gap-4 lg:grid-cols-2">
         <Card className="p-4 lg:col-span-2">
           <h2 className="text-sm font-bold text-stone-900">Branding & receipt</h2>
-          <p className="mt-0.5 text-[11px] text-stone-500">
+          <p className="mt-0.5 text-[12px] text-stone-500">
             The starter pack fills these in. Change them any time; they apply to
             the customer app and printed bills.
           </p>
@@ -260,7 +260,7 @@ export function SettingsView({ token, slug }: { token: string; slug: string }) {
             </Field>
             <div className="flex items-end">
               <div className="w-full rounded-xl border border-stone-200 p-2 text-center dark:border-stone-700">
-                <p className="text-[10px] font-semibold uppercase tracking-wide text-stone-400">
+                <p className="text-[11px] font-semibold uppercase tracking-wide text-stone-400">
                   Brand preview
                 </p>
                 <span
@@ -281,7 +281,7 @@ export function SettingsView({ token, slug }: { token: string; slug: string }) {
                 >
                   {settings?.name ?? "Restaurant"}
                 </p>
-                <p className="truncate text-[10px]" style={{ color: form.accent }}>
+                <p className="truncate text-[11px]" style={{ color: form.accent }}>
                   {form.receiptHeader || "Receipt header"}
                 </p>
               </div>
@@ -290,7 +290,7 @@ export function SettingsView({ token, slug }: { token: string; slug: string }) {
 
           <div className="mt-4 rounded-xl border border-stone-200 bg-stone-50 p-3 dark:border-stone-700 dark:bg-stone-800/40">
             <div className="flex items-center justify-between">
-              <p className="text-[10px] font-semibold uppercase tracking-wide text-stone-500">
+              <p className="text-[11px] font-semibold uppercase tracking-wide text-stone-500">
                 Receipt preview
               </p>
               <div className="flex gap-1.5">
@@ -320,17 +320,17 @@ export function SettingsView({ token, slug }: { token: string; slug: string }) {
               </div>
             </div>
 
-            <div className="mx-auto mt-2 max-w-[260px] rounded-lg bg-white px-3 py-3 font-mono text-[10px] leading-relaxed text-stone-700 shadow-sm dark:bg-stone-900 dark:text-stone-300">
+            <div className="mx-auto mt-2 max-w-[260px] rounded-lg bg-white px-3 py-3 font-mono text-[11px] leading-relaxed text-stone-700 shadow-sm dark:bg-stone-900 dark:text-stone-300">
               <p
-                className="text-center text-[10px] font-bold uppercase tracking-[0.18em]"
+                className="text-center text-[11px] font-bold uppercase tracking-[0.18em]"
                 style={{ color: form.primary }}
               >
                 {form.receiptHeader || "Your receipt header"}
               </p>
-              <p className="mt-1 text-center text-[11px] font-bold text-stone-900 dark:text-stone-100">
+              <p className="mt-1 text-center text-[12px] font-bold text-stone-900 dark:text-stone-100">
                 {settings?.name ?? "Restaurant name"}
               </p>
-              <p className="text-center text-[9px] text-stone-400">
+              <p className="text-center text-[10px] text-stone-400">
                 Table 05 · Server: Puja
               </p>
               <div className="my-2 border-t border-dashed border-stone-300 dark:border-stone-700" />
@@ -361,7 +361,7 @@ export function SettingsView({ token, slug }: { token: string; slug: string }) {
                 </span>
               </div>
               <div
-                className="mt-1 flex justify-between border-t border-stone-300 pt-1 text-[11px] font-bold dark:border-stone-600"
+                className="mt-1 flex justify-between border-t border-stone-300 pt-1 text-[12px] font-bold dark:border-stone-600"
                 style={{ color: form.primary }}
               >
                 <span>Total</span>
@@ -374,7 +374,7 @@ export function SettingsView({ token, slug }: { token: string; slug: string }) {
                   ).toFixed(2)}
                 </span>
               </div>
-              <p className="mt-2 text-center text-[9px] text-stone-400">
+              <p className="mt-2 text-center text-[10px] text-stone-400">
                 {form.receiptFooter || "Thank you. Please visit again."}
               </p>
             </div>
@@ -391,7 +391,7 @@ export function SettingsView({ token, slug }: { token: string; slug: string }) {
 
         <Card className="p-4">
           <h2 className="text-sm font-bold text-stone-900">Tax & service</h2>
-          <p className="mt-0.5 text-[11px] text-stone-500">
+          <p className="mt-0.5 text-[12px] text-stone-500">
             Applied to every bill at generation time. Existing bills never change.
           </p>
           <div className="mt-3 grid gap-3 sm:grid-cols-2">
@@ -416,7 +416,7 @@ export function SettingsView({ token, slug }: { token: string; slug: string }) {
               />
             </Field>
           </div>
-          <p className="mt-2 text-[10px] leading-relaxed text-stone-400">
+          <p className="mt-2 text-[11px] leading-relaxed text-stone-400">
             Nepal's standard VAT is 13%. Service charge is pooled and not part of
             the VAT base; the bill computes VAT on subtotal − discount + service.
           </p>
@@ -434,7 +434,7 @@ export function SettingsView({ token, slug }: { token: string; slug: string }) {
               </Badge>
             </div>
           </div>
-          <p className="mt-0.5 text-[11px] text-stone-500">
+          <p className="mt-0.5 text-[12px] text-stone-500">
             Keys are stored per restaurant and never returned by the API. Leave a
             secret blank to keep the current one.
           </p>
@@ -495,7 +495,7 @@ export function SettingsView({ token, slug }: { token: string; slug: string }) {
         </Card>
       </div>
 
-      <Card className="mt-4 border-amber-200 bg-amber-50 p-4 text-[11px] leading-relaxed text-amber-900">
+      <Card className="mt-4 border-amber-200 bg-amber-50 p-4 text-[12px] leading-relaxed text-amber-900">
         <p className="font-semibold">Sandbox vs live</p>
         <p className="mt-1">
           Which gateway environment is in use is a platform-level setting

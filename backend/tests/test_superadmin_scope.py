@@ -176,6 +176,8 @@ async def test_grace_blocks_new_orders_but_keeps_the_menu(client) -> None:
         f"/api/public/r/{tenant.slug}/orders",
         json={
             "mode": "takeaway",
+            "customer_name": "Test Guest",
+            "customer_phone": "9812345678",
             "items": [{"menu_item_id": str(uuid.uuid4()), "quantity": 1}],
         },
     )

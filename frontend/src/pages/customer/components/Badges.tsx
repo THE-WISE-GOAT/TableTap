@@ -1,5 +1,5 @@
 import type { Lang } from "../../../lib/i18n";
-import { dietaryLabel, tagTone } from "../filters";
+import { allergenLabel, dietaryLabel, tagTone } from "../filters";
 
 export function DietBadges({
   tags,
@@ -19,13 +19,13 @@ export function DietBadges({
       {shown.map((tag) => (
         <li
           key={tag}
-          className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ring-1 ring-inset ${tagTone(tag)}`}
+          className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ring-1 ring-inset ${tagTone(tag)}`}
         >
           {dietaryLabel(tag, lang)}
         </li>
       ))}
       {extra > 0 ? (
-        <li className="rounded-full bg-stone-100 px-2 py-0.5 text-[10px] font-semibold text-stone-500 ring-1 ring-inset ring-stone-500/10">
+        <li className="rounded-full bg-stone-100 px-2 py-0.5 text-[11px] font-semibold text-stone-500 ring-1 ring-inset ring-stone-500/10">
           +{extra}
         </li>
       ) : null}
@@ -47,7 +47,7 @@ export function AllergenWarning({
   return (
     <p
       className={`flex items-start gap-1 rounded-lg bg-amber-50 text-amber-900 ${
-        compact ? "px-1.5 py-1 text-[10px]" : "px-2.5 py-2 text-xs"
+        compact ? "px-1.5 py-1 text-[11px]" : "px-2.5 py-2 text-xs"
       }`}
     >
       <svg
@@ -60,7 +60,7 @@ export function AllergenWarning({
       </svg>
       <span>
         <span className="font-semibold">{label}: </span>
-        {allergens.join(", ")}
+        {allergens.map(allergenLabel).join(", ")}
       </span>
     </p>
   );

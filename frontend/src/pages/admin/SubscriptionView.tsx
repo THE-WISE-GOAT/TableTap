@@ -199,7 +199,7 @@ export function SubscriptionView({ token }: { token: string; slug: string }) {
       <Card className="mb-5 p-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <p className="text-[11px] font-semibold uppercase tracking-wide text-stone-500">
+            <p className="text-[12px] font-semibold uppercase tracking-wide text-stone-500">
               Current plan
             </p>
             <div className="mt-1 flex flex-wrap items-center gap-2">
@@ -217,19 +217,19 @@ export function SubscriptionView({ token }: { token: string; slug: string }) {
             ) : null}
           </div>
           <div className="text-right">
-            <p className="text-[11px] font-semibold uppercase tracking-wide text-stone-500">
+            <p className="text-[12px] font-semibold uppercase tracking-wide text-stone-500">
               Remaining
             </p>
             <p className="text-lg font-bold text-stone-900">
               {remainingDays(status.ends_at)} days
             </p>
-            <p className="text-[10px] text-stone-400">in the paid term</p>
+            <p className="text-[11px] text-stone-400">in the paid term</p>
           </div>
         </div>
 
         <dl className="mt-4 grid gap-3 border-t border-stone-100 pt-4 sm:grid-cols-3">
           <div>
-            <dt className="text-[10px] font-semibold uppercase tracking-wide text-stone-500">
+            <dt className="text-[11px] font-semibold uppercase tracking-wide text-stone-500">
               Started
             </dt>
             <dd className="mt-0.5 text-sm text-stone-800">
@@ -237,7 +237,7 @@ export function SubscriptionView({ token }: { token: string; slug: string }) {
             </dd>
           </div>
           <div>
-            <dt className="text-[10px] font-semibold uppercase tracking-wide text-stone-500">
+            <dt className="text-[11px] font-semibold uppercase tracking-wide text-stone-500">
               Ends
             </dt>
             <dd className="mt-0.5 text-sm text-stone-800">
@@ -245,7 +245,7 @@ export function SubscriptionView({ token }: { token: string; slug: string }) {
             </dd>
           </div>
           <div>
-            <dt className="text-[10px] font-semibold uppercase tracking-wide text-stone-500">
+            <dt className="text-[11px] font-semibold uppercase tracking-wide text-stone-500">
               Grace ends
             </dt>
             <dd className="mt-0.5 text-sm text-stone-800">
@@ -253,7 +253,7 @@ export function SubscriptionView({ token }: { token: string; slug: string }) {
             </dd>
           </div>
         </dl>
-        <p className="mt-3 text-[10px] text-stone-400">
+        <p className="mt-3 text-[11px] text-stone-400">
           Dates are shown in Asia/Kathmandu time.
         </p>
       </Card>
@@ -278,7 +278,7 @@ export function SubscriptionView({ token }: { token: string; slug: string }) {
       ) : (
         <Card className="overflow-x-auto">
           <table className="min-w-full text-left text-xs">
-            <thead className="border-b border-stone-100 text-[10px] uppercase tracking-wide text-stone-500">
+            <thead className="border-b border-stone-100 text-[11px] uppercase tracking-wide text-stone-500">
               <tr>
                 <th className="px-3 py-2 font-semibold">Submitted</th>
                 <th className="px-3 py-2 font-semibold">Plan</th>
@@ -303,7 +303,7 @@ export function SubscriptionView({ token }: { token: string; slug: string }) {
                     {METHOD_LABELS[payment.payment_method as SaasPaymentMethod] ??
                       payment.payment_method}
                   </td>
-                  <td className="px-3 py-2.5 font-mono text-[11px] text-stone-600">
+                  <td className="px-3 py-2.5 font-mono text-[12px] text-stone-600">
                     {payment.reference_code}
                   </td>
                   <td className="whitespace-nowrap px-3 py-2.5 text-right font-semibold text-stone-800">
@@ -426,7 +426,7 @@ export function SubscriptionView({ token }: { token: string; slug: string }) {
             />
           </Field>
 
-          <p className="rounded-lg bg-stone-50 px-3 py-2 text-[11px] text-stone-500 dark:bg-stone-800/60 dark:text-stone-400">
+          <p className="rounded-lg bg-stone-50 px-3 py-2 text-[12px] text-stone-500 dark:bg-stone-800/60 dark:text-stone-400">
             Submitting a request does not extend the term by itself. A TableTap
             superadmin matches your reference against the bank/wallet statement
             and approves it.
@@ -455,7 +455,7 @@ function PlanCard({
       <p className="mt-2 text-2xl font-bold text-stone-900">
         {formatNpr(plan.price_npr)}
       </p>
-      <p className="mt-0.5 text-[11px] text-stone-500">
+      <p className="mt-0.5 text-[12px] text-stone-500">
         {plan.duration_days} days ·{" "}
         {formatNpr((Number(plan.price_npr) / plan.duration_days).toFixed(2))}/day
       </p>
