@@ -1,5 +1,5 @@
 export const API_BASE_URL: string =
-  import.meta.env.VITE_API_BASE_URL || __API_BASE_URL__;
+  import.meta.env.VITE_API_BASE_URL ?? __API_BASE_URL__;
 
 /** Decimals arrive as strings from the API; never parse them into floats for math. */
 export type ModifierOption = {
@@ -51,6 +51,9 @@ export type Restaurant = {
   currency: string;
   vat_percent: string;
   service_charge_percent: string;
+  primary_color: string;
+  accent_color: string;
+  logo_url: string | null;
   is_active: boolean;
 };
 
@@ -250,6 +253,8 @@ function postJson<T>(path: string, body?: unknown): Promise<T> {
 export function mediaUrl(url: string | null | undefined): string | null {
   if (!url) return null;
   if (/^https?:\/\//i.test(url) || url.startsWith("data:")) return url;
+  // Bundled demo photos live in the frontend's public directory.
+  if (url.startsWith("/assets/")) return url;
   return `${API_BASE_URL}${url}`;
 }
 
