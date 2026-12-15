@@ -19,15 +19,27 @@ platform Superadmin portals are all operational.
 | Platform Superadmin | [https://tabletap.anupguragain.com.np/superadmin/login](https://tabletap.anupguragain.com.np/superadmin/login) | Live, HTTP 200 |
 | API health | [https://tabletap.anupguragain.com.np/health](https://tabletap.anupguragain.com.np/health) | `{"status":"ok","service":"TableTap","env":"production","database":"ok"}` |
 | Tenant takeaway (`ram-khajaghar`) | [https://ram-khajaghar.anupguragain.com.np/takeaway](https://ram-khajaghar.anupguragain.com.np/takeaway) | Live, HTTP 200 |
+| Tenant table 01 QR (`ram-khajaghar`) | [https://tabletap.anupguragain.com.np/r/ram-khajaghar/t/01?k=oOD_aq2sf6mjJVCpTLwa801XKzLczcgI](https://tabletap.anupguragain.com.np/r/ram-khajaghar/t/01?k=oOD_aq2sf6mjJVCpTLwa801XKzLczcgI) | Live |
 | Tenant admin (`ram-khajaghar`) | [https://ram-khajaghar.anupguragain.com.np/admin](https://ram-khajaghar.anupguragain.com.np/admin) | Live, HTTP 200 |
 | Tenant staff (`ram-khajaghar`) | [https://ram-khajaghar.anupguragain.com.np/staff](https://ram-khajaghar.anupguragain.com.np/staff) | Live, HTTP 200 |
 
-### Live production accounts
+### Platform Superadmin capabilities
 
-| Role / Tenant | Sign-in URL | Email | Password |
-| --- | --- | --- | --- |
-| Platform Superadmin | [https://tabletap.anupguragain.com.np/superadmin/login](https://tabletap.anupguragain.com.np/superadmin/login) | `admin@anupguragain.com.np` | `Admin@123` |
-| Restaurant Admin (`ram-khajaghar`) | [https://ram-khajaghar.anupguragain.com.np/admin](https://ram-khajaghar.anupguragain.com.np/admin) | `admin@anupguragain.com.np` | `admin123` |
+- Dedicated Superadmin console on the platform host (`/superadmin/login`), with a separate identity and token (never a tenant user).
+- Overview of all restaurants, subscriptions and the renewal payment queue.
+- Create a restaurant or hotel in one step: tenant, owner login, paid term and starter pack (10 tables, takeaway counter, 100 menu items).
+- Manage tenants: activate/deactivate, force `manual_cutoff` to `EXPIRED`, extend or change plan without payment.
+- Reset a restaurant admin password.
+- Review renewal payments: approve (extends term) or reject, with notes and proof images.
+- Demo handoff: issue an admin token for `superrestro` only.
+- Profile and security: avatar upload and password change.
+- Platform features: wildcard subdomain routing (`*.anupguragain.com.np`), three starter packs (Fast Food, Cafe & Bakery, Thakali Kitchen), per-restaurant branding and billing defaults, NPR `Numeric(10,2)` / `Decimal` money, eSewa and Khalti gateways, SSE live updates, PWA offline shell and host-based tenant resolution.
+
+### Live staff account
+
+| Role / Tenant | Name | Sign-in URL | Email | Password |
+| --- | --- | --- | --- | --- |
+| Staff (`ram-khajaghar`) | Ramesh Dhungana | [https://ram-khajaghar.anupguragain.com.np/staff](https://ram-khajaghar.anupguragain.com.np/staff) | `ramesh@testgmail.com` | `Ramesh@123` |
 
 ### Local development quick start
 
@@ -89,12 +101,6 @@ az containerapp exec --name tabletap-app --resource-group slink-rg \
 
 ### Local demo credentials (when `seed.py` is run in dev)
 
-**Platform Superadmin** (separate identity, separate token, not a tenant user):
-
-| Email | Password |
-| --- | --- |
-| `superadmin@tabletap.test` | `SuperAdmin@123` |
-
 **Three dummy restaurants, one per starter template, each with 100 menu items,
 10 dine-in tables and a takeaway counter.** Staff accounts are for the POS/KDS
 screens.
@@ -125,6 +131,7 @@ a "scan the QR on your table" prompt. Takeaway needs no token.
 | Link | URL |
 | --- | --- |
 | Ram Khajaghar, takeaway (live) | [https://ram-khajaghar.anupguragain.com.np/takeaway](https://ram-khajaghar.anupguragain.com.np/takeaway) |
+| Ram Khajaghar, table 01 QR (live) | [https://tabletap.anupguragain.com.np/r/ram-khajaghar/t/01?k=oOD_aq2sf6mjJVCpTLwa801XKzLczcgI](https://tabletap.anupguragain.com.np/r/ram-khajaghar/t/01?k=oOD_aq2sf6mjJVCpTLwa801XKzLczcgI) |
 | Himalayan Thakali Ghar, table 05 (local) | [http://127.0.0.1:15174/r/himalayan-spice/t/05?k=404xCBMmy5t4rHdbHg590fn3M4esli_l](http://127.0.0.1:15174/r/himalayan-spice/t/05?k=404xCBMmy5t4rHdbHg590fn3M4esli_l) |
 | Himalayan Thakali Ghar, takeaway (local) | [http://127.0.0.1:15174/r/himalayan-spice/takeaway](http://127.0.0.1:15174/r/himalayan-spice/takeaway) |
 | Restaurant admin, Himalayan Thakali Ghar (local) | [http://127.0.0.1:15174/admin/himalayan-spice](http://127.0.0.1:15174/admin/himalayan-spice) |
