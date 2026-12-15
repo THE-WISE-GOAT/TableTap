@@ -46,6 +46,10 @@ class Settings(BaseSettings):
     # Responsive menu photos (320/640/960 WebP) are served at /uploads with an
     # immutable cache header. In Docker this is a mounted volume.
     uploads_root: str = "uploads"
+    # Built SPA copied into the production image. Empty means "API only" (dev,
+    # where Vite serves the app). When present, FastAPI serves the app shell and
+    # falls back to index.html for client-side routes such as /t/5 and /admin.
+    frontend_dist: str = "frontend_dist"
 
     # --- Auth ---------------------------------------------------------------
     access_token_expire_minutes: int = 15
@@ -59,6 +63,10 @@ class Settings(BaseSettings):
         "postgresql+asyncpg://tabletap:tabletap_dev_password@localhost:55432/tabletap"
     )
     db_echo: bool = False
+    # Azure Database for PostgreSQL requires TLS. Enable with DB_SSL=true in
+    # production; asyncpg verifies the server certificate against the system
+    # CA bundle (ca-certificates is installed in the production image).
+    db_ssl: bool = False
     db_pool_size: int = 10
     db_max_overflow: int = 20
 
@@ -93,6 +101,12 @@ class Settings(BaseSettings):
     # Days after a paid term in which a restaurant keeps read access and can
     # still settle open tables, but cannot take new orders.
     saas_grace_days: int = 3
+
+    # --- Public hostnames ---------------------------------------------------
+    # One wildcard certificate covers every tenant: <slug>.<platform_domain>
+    # resolves to that restaurant with no per-tenant DNS or Nginx entry.
+    platform_domain: str = "anupguragain.com.np"
+    platform_host: str = "tabletap.anupguragain.com.np"
     # Bootstrap operator seeded by ``seed.py``. Change these outside dev.
     superadmin_email: str = "superadmin@tabletap.test"
     superadmin_password: str = "SuperAdmin@123"
