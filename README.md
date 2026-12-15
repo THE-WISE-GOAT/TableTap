@@ -193,7 +193,6 @@ Settings**.
 
 ---
 
-## Option A: anupguragain.com.np routing
 
 The app resolves tenants from the hostname. `X-TableTap-Host` wins over `Host`,
 so a proxy or Cloudflare Worker can pass the public name in a header. The
