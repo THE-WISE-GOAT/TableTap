@@ -150,7 +150,11 @@ export function TeamView({ token, slug }: { token: string; slug: string }) {
       />
 
       {message ? (
-        <p className="mb-3 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-800">
+        <p
+          role="status"
+          aria-live="polite"
+          className="mb-3 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-800"
+        >
           {message}
         </p>
       ) : null}
@@ -161,7 +165,7 @@ export function TeamView({ token, slug }: { token: string; slug: string }) {
       ) : null}
 
       <Card className="mb-4 p-4">
-        <p className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-stone-500">
+        <p className="mb-2 text-[12px] font-semibold uppercase tracking-wide text-stone-500">
           Add an account
         </p>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -219,7 +223,7 @@ export function TeamView({ token, slug }: { token: string; slug: string }) {
             </Button>
           </div>
         </div>
-        <p className="mt-2 text-[10px] text-stone-400">
+        <p className="mt-2 text-[11px] text-stone-400">
           Passwords are hashed with Argon2. Share the temporary password in person
           and change it from Settings in a later release.
         </p>
@@ -234,12 +238,12 @@ export function TeamView({ token, slug }: { token: string; slug: string }) {
               <p className="truncate text-sm font-semibold text-stone-900">
                 {member.full_name}
                 {member.is_active ? null : (
-                  <span className="ml-2 text-[10px] font-medium text-red-600">
+                  <span className="ml-2 text-[11px] font-medium text-red-600">
                     disabled
                   </span>
                 )}
               </p>
-              <p className="truncate text-[11px] text-stone-500">{member.email}</p>
+              <p className="truncate text-[12px] text-stone-500">{member.email}</p>
             </div>
 
             <Badge tone={member.role === "ADMIN" ? "brand" : "neutral"}>
@@ -253,7 +257,7 @@ export function TeamView({ token, slug }: { token: string; slug: string }) {
                 void patch(member, { role: event.target.value as Role })
               }
               aria-label={`Role for ${member.full_name}`}
-              className="rounded-lg border border-stone-200 px-2 py-1 text-[11px]"
+              className="rounded-lg border border-stone-200 px-2 py-1 text-[12px]"
             >
               <option value="STAFF">Staff</option>
               <option value="ADMIN">Admin</option>
@@ -283,7 +287,7 @@ export function TeamView({ token, slug }: { token: string; slug: string }) {
         ))}
       </Card>
 
-      <p className="mt-3 text-[11px] text-stone-400">
+      <p className="mt-3 text-[12px] text-stone-400">
         Disabling an account takes effect on its next request — tokens are
         re-checked against the database, so a disabled cook cannot keep using an
         old 15-minute token. Staff can change their own password from Profile.
@@ -291,9 +295,14 @@ export function TeamView({ token, slug }: { token: string; slug: string }) {
 
       <Modal
         open={resetFor !== null}
-        onClose={() => setResetFor(null)}
+        onClose={() => {
+          setResetFor(null);
+          setResetError(null);
+        }}
         title="Reset staff password"
-        subtitle={resetFor?.email}
+        subtitle={
+          resetFor ? `${resetFor.full_name} · ${resetFor.email}` : undefined
+        }
         footer={
           <div className="flex justify-end gap-2">
             <Button variant="secondary" onClick={() => setResetFor(null)}>
@@ -321,7 +330,7 @@ export function TeamView({ token, slug }: { token: string; slug: string }) {
           ) : null}
           <Field
             label="New password"
-            hint="At least 8 characters. Share it with the staff member in person."
+            hint="At least 8 characters. Share it in person. Their other devices are signed out."
           >
             <PasswordInput
               value={newPassword}
