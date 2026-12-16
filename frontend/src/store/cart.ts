@@ -20,6 +20,7 @@ type CartState = {
   lines: CartLine[];
   ensureContext: (key: string) => void;
   add: (line: CartLine) => void;
+  setQuantity: (key: string, quantity: number) => void;
   remove: (key: string) => void;
   clear: () => void;
 };
@@ -44,6 +45,18 @@ export const useCartStore = create<CartState>((set) => ({
           l.key === line.key
             ? { ...l, quantity: Math.min(l.quantity + line.quantity, 99) }
             : l,
+        ),
+      };
+    }),
+
+  setQuantity: (key, quantity) =>
+    set((state) => {
+      if (quantity <= 0) {
+        return { lines: state.lines.filter((l) => l.key !== key) };
+      }
+      return {
+        lines: state.lines.map((l) =>
+          l.key === key ? { ...l, quantity: Math.min(quantity, 99) } : l,
         ),
       };
     }),
