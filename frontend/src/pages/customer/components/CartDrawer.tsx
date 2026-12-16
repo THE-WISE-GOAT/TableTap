@@ -223,7 +223,7 @@ export function CartDrawer({
       subtitle={`${lines.reduce((sum, line) => sum + line.quantity, 0)} ${t("items")}`}
       footer={
         <div className="space-y-2">
-          <dl className="space-y-1 rounded-xl bg-stone-50 px-3 py-2.5 text-xs dark:bg-stone-800/60">
+          <dl className="space-y-1.5 rounded-xl bg-stone-50 px-3.5 py-3 text-sm dark:bg-stone-800/60">
             <div className="flex justify-between">
               <dt className="text-stone-500">{t("subtotal")}</dt>
               <dd className="font-medium text-stone-800 dark:text-stone-200">
@@ -259,14 +259,14 @@ export function CartDrawer({
               </dd>
             </div>
           </dl>
-          <p className="text-center text-[11px] text-stone-400">
+          <p className="text-center text-xs text-stone-400">
             Includes VAT and service. The bill is final once the kitchen sends it.
           </p>
           <button
             type="button"
             onClick={() => void send()}
             disabled={lines.length === 0 || busy}
-            className="w-full rounded-xl bg-brand-600 py-3 text-sm font-semibold text-white shadow-sm disabled:bg-stone-300"
+            className="w-full rounded-xl bg-brand-600 py-3.5 text-base font-semibold text-white shadow-sm disabled:bg-stone-300"
           >
             {busy ? t("sending") : online ? t("sendToKitchen") : t("offlineQueued")}
           </button>
@@ -291,28 +291,28 @@ export function CartDrawer({
       ) : (
         <ul className="divide-y divide-stone-100">
           {lines.map((line) => (
-            <li key={line.key} className="flex items-start gap-3 py-3">
+            <li key={line.key} className="flex items-start gap-3.5 py-4">
               <div className="min-w-0 flex-1">
                 <div className="flex items-baseline justify-between gap-2">
-                  <p className="truncate text-sm font-medium text-stone-900">
+                  <p className="text-base font-medium leading-snug text-stone-900">
                     {lang === "ne" && line.nameNe ? line.nameNe : line.name}
                   </p>
-                  <p className="whitespace-nowrap text-sm font-semibold text-stone-800">
+                  <p className="whitespace-nowrap text-base font-semibold text-stone-800">
                     {formatPaisa(line.unitPaisa * line.quantity)}
                   </p>
                 </div>
-                <p className="mt-0.5 text-[12px] text-stone-500">
+                <p className="mt-1 text-sm text-stone-500">
                   {line.quantity} × {formatPaisa(line.unitPaisa)}
                   {line.optionLabels.length > 0 ? ` · ${line.optionLabels.join(", ")}` : ""}
                 </p>
                 {line.notes ? (
-                  <p className="mt-1 text-[12px] italic text-stone-400">“{line.notes}”</p>
+                  <p className="mt-1 text-sm italic text-stone-400">“{line.notes}”</p>
                 ) : null}
               </div>
               <button
                 type="button"
                 onClick={() => remove(line.key)}
-                className="rounded-full p-1.5 text-stone-400 hover:bg-stone-100 hover:text-red-600"
+                className="rounded-full p-2 text-stone-400 hover:bg-stone-100 hover:text-red-600"
                 aria-label={`Remove ${line.name}`}
               >
                 <svg viewBox="0 0 20 20" className="h-4 w-4" fill="none" aria-hidden="true">
@@ -331,9 +331,9 @@ export function CartDrawer({
       )}
 
       {mode === "takeaway" ? (
-        <section className="mt-4 space-y-2.5 rounded-xl bg-stone-50 p-3 sm:mt-3">
+        <section className="mt-4 space-y-3 rounded-xl bg-stone-50 p-4 sm:mt-3">
           <div className="flex items-baseline justify-between gap-2">
-            <p className="text-[12px] font-semibold uppercase tracking-wide text-stone-500">
+            <p className="text-sm font-semibold uppercase tracking-wide text-stone-500">
               {t("pickupContact")}
             </p>
             <p className="text-[11px] font-medium text-red-600">
@@ -342,7 +342,7 @@ export function CartDrawer({
           </div>
 
           <label className="block">
-            <span className="mb-1 block text-[12px] font-medium text-stone-600">
+            <span className="mb-1 block text-sm font-medium text-stone-600">
               {t("fullName")} <span className="text-red-600">*</span>
             </span>
             <input
@@ -354,7 +354,7 @@ export function CartDrawer({
               placeholder="Sita Sharma"
               aria-label={t("fullName")}
               aria-invalid={Boolean(nameError)}
-              className={`w-full rounded-lg border bg-white px-3 py-2 text-sm outline-none focus:border-brand-500 ${
+              className={`w-full rounded-lg border bg-white px-3.5 py-2.5 text-base outline-none focus:border-brand-500 ${
                 nameError ? "border-red-400" : "border-stone-200"
               }`}
             />
@@ -364,7 +364,7 @@ export function CartDrawer({
           </label>
 
           <label className="block">
-            <span className="mb-1 block text-[12px] font-medium text-stone-600">
+            <span className="mb-1 block text-sm font-medium text-stone-600">
               {t("mobileNumber")} <span className="text-red-600">*</span>
             </span>
             <input
@@ -381,7 +381,7 @@ export function CartDrawer({
               placeholder="9812345678"
               aria-label={t("mobileNumber")}
               aria-invalid={Boolean(phoneError)}
-              className={`w-full rounded-lg border bg-white px-3 py-2 text-sm outline-none focus:border-brand-500 ${
+              className={`w-full rounded-lg border bg-white px-3.5 py-2.5 text-base outline-none focus:border-brand-500 ${
                 phoneError ? "border-red-400" : "border-stone-200"
               }`}
             />
