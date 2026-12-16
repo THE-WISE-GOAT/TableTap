@@ -9,7 +9,7 @@ import { formatPaisa, nprToPaisa } from "../../../lib/money";
 import { translate, type Lang, type StringKey } from "../../../lib/i18n";
 import type { CartLine } from "../../../store/cart";
 import { displayDescription, displayName } from "../filters";
-import { AllergenWarning, DietBadges } from "./Badges";
+import { AllergenWarning, DietBadges, VegMark } from "./Badges";
 import { Sheet } from "./Sheet";
 
 type DishDrawerProps = {
@@ -168,7 +168,7 @@ export function DishDrawer({
               type="button"
               onClick={handleAdd}
               disabled={!item.is_available || missing.length > 0}
-              className="rounded-xl bg-brand-600 px-5 py-3 text-sm font-semibold text-white shadow-sm disabled:bg-stone-300"
+              className="rounded-xl bg-brand-600 px-6 py-3.5 text-base font-semibold text-white shadow-sm disabled:bg-stone-300"
             >
               {t("addToOrder")}
             </button>
@@ -187,13 +187,17 @@ export function DishDrawer({
           alt=""
           loading="lazy"
           decoding="async"
-          className="mt-3 h-44 w-full rounded-xl object-cover"
+          className="mt-3 h-52 w-full rounded-xl object-cover"
         />
       ) : null}
 
       <div className="mt-3 space-y-2">
         <div className="flex items-center justify-between gap-3">
-          <p className="text-lg font-semibold text-brand-700">
+          <p className="flex items-center gap-2 text-lg font-semibold text-brand-700">
+            <VegMark
+              tags={item.dietary_tags}
+              label={item.dietary_tags.includes("NON_VEG") ? t("nonVeg") : t("veg")}
+            />
             {formatPaisa(basePaisa)}
           </p>
           <div className="flex items-center gap-1 rounded-full border border-stone-200 p-1">
@@ -201,18 +205,18 @@ export function DishDrawer({
               type="button"
               onClick={() => setQuantity((value) => Math.max(1, value - 1))}
               disabled={quantity <= 1}
-              className="h-8 w-8 rounded-full text-lg leading-none text-stone-600 disabled:opacity-30"
+              className="h-10 w-10 rounded-full text-xl leading-none text-stone-600 disabled:opacity-30"
               aria-label="Decrease quantity"
             >
               −
             </button>
-            <span className="w-6 text-center text-sm font-semibold" aria-live="polite">
+            <span className="w-8 text-center text-base font-semibold" aria-live="polite">
               {quantity}
             </span>
             <button
               type="button"
               onClick={() => setQuantity((value) => Math.min(99, value + 1))}
-              className="h-8 w-8 rounded-full text-lg leading-none text-stone-600"
+              className="h-10 w-10 rounded-full text-xl leading-none text-stone-600"
               aria-label="Increase quantity"
             >
               +
@@ -244,7 +248,7 @@ export function DishDrawer({
                         type="button"
                         aria-pressed={checked}
                         onClick={() => toggle(group, option)}
-                        className={`rounded-xl border px-3 py-2 text-sm font-medium transition ${
+                        className={`rounded-xl border px-3.5 py-2.5 text-base font-medium transition ${
                           checked
                             ? "border-brand-600 bg-brand-50 text-brand-800"
                             : "border-stone-200 text-stone-600"
@@ -304,9 +308,9 @@ export function DishDrawer({
                           onChange={() => toggle(group, option)}
                           className="h-4 w-4 accent-brand-600"
                         />
-                        <span className="text-sm text-stone-800">{option.name}</span>
+                        <span className="text-base text-stone-800">{option.name}</span>
                       </span>
-                      <span className="text-xs font-medium text-stone-500">
+                      <span className="text-sm font-medium text-stone-500">
                         {delta > 0 ? `+${formatPaisa(delta)}` : ""}
                       </span>
                     </label>
@@ -330,7 +334,7 @@ export function DishDrawer({
                   type="button"
                   aria-pressed={checked}
                   onClick={() => toggle(group, option)}
-                  className={`rounded-full border px-3 py-1.5 text-xs font-medium transition ${
+                  className={`rounded-full border px-3.5 py-2 text-sm font-medium transition ${
                     checked
                       ? "border-red-200 bg-red-50 text-red-700 line-through"
                       : "border-stone-200 text-stone-600"
@@ -345,7 +349,7 @@ export function DishDrawer({
       ) : null}
 
       <section className="mt-5">
-        <label htmlFor="kitchen-note" className="text-xs font-semibold text-stone-700">
+        <label htmlFor="kitchen-note" className="text-sm font-semibold text-stone-700">
           {t("kitchenNote")}
         </label>
         <textarea
@@ -355,7 +359,7 @@ export function DishDrawer({
           rows={2}
           maxLength={280}
           placeholder={t("kitchenNotePlaceholder")}
-          className="mt-1.5 w-full resize-none rounded-xl border border-stone-200 px-3 py-2 text-sm outline-none placeholder:text-stone-400 focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20"
+          className="mt-1.5 w-full resize-none rounded-xl border border-stone-200 px-3.5 py-2.5 text-base outline-none placeholder:text-stone-400 focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20"
         />
       </section>
     </Sheet>
@@ -375,7 +379,7 @@ function SectionHeading({
 }) {
   return (
     <div className="flex items-baseline justify-between gap-2">
-      <h3 className="text-xs font-semibold uppercase tracking-wide text-stone-700">
+      <h3 className="text-sm font-semibold uppercase tracking-wide text-stone-700">
         {title}
         {required ? (
           <span className="ml-1.5 rounded bg-brand-50 px-1 py-0.5 text-[10px] font-semibold normal-case tracking-normal text-brand-700">

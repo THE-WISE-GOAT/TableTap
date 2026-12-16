@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { ThemeToggle } from "../../components/ui/ThemeToggle";
 import { mediaUrl, type MenuItem } from "../../lib/api";
@@ -14,12 +14,16 @@ import {
 } from "../../store/cart";
 import { sessionMatches, useSessionStore } from "../../store/session";
 import { useOutboxStore } from "../../store/outbox";
+import { BrowseNav, type BrowseView } from "./components/BrowseNav";
 import { CartDrawer } from "./components/CartDrawer";
+import { CategoryExplorer } from "./components/CategoryExplorer";
+import { CuratedRow } from "./components/CuratedRow";
 import { DealsStrip } from "./components/DealsStrip";
 import { DishCard } from "./components/DishCard";
 import { DishDrawer } from "./components/DishDrawer";
 import { FilterBar } from "./components/FilterBar";
 import { FilterDrawer } from "./components/FilterDrawer";
+import { PromoCarousel } from "./components/PromoCarousel";
 import { RetryBanner } from "./components/RetryBanner";
 import { SessionDrawer } from "./components/SessionDrawer";
 import { TakeawayStatusBanner } from "./components/TakeawayStatusBanner";
@@ -75,10 +79,14 @@ export function CustomerMenuPage({ mode, slug: slugProp }: CustomerMenuPageProps
   const [filters, setFilters] = useState<DietFilterId[]>([]);
   const [avoidAllergens, setAvoidAllergens] = useState<string[]>([]);
   const [activeCategory, setActiveCategory] = useState("all");
+  const [browseView, setBrowseView] = useState<BrowseView>("curated");
+  const [categorySort, setCategorySort] = useState<"all" | "veg" | "non-veg" | "spicy">("all");
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [selected, setSelected] = useState<MenuItem | null>(null);
   const [cartOpen, setCartOpen] = useState(false);
   const [sessionOpen, setSessionOpen] = useState(false);
+  const [cartBump, setCartBump] = useState(0);
+  const previousCount = useRef(0);
 
   const t = (key: StringKey) => translate(lang, key);
   const protocol = mode === "dine_in" ? "dine_in" : "takeaway";
@@ -181,9 +189,25 @@ export function CustomerMenuPage({ mode, slug: slugProp }: CustomerMenuPageProps
         name: category.name,
         name_ne: category.name_ne,
         count: category.items.filter(matchesActiveFilters).length,
+        image: mediaUrl(
+          category.items.find((item) => item.image_url)?.image_url ?? null,
+        ),
       })),
     [menu, matchesActiveFilters],
   );
+
+  const categoryExplorer = useMemo(
+    () => categoryOptions.filter((category) => category.count > 0),
+    [categoryOptions],
+  );
+
+  const itemCount = cartCount(lines);
+  useEffect(() => {
+    if (itemCount > previousCount.current) {
+      setCartBump((value) => value + 1);
+    }
+    previousCount.current = itemCount;
+  }, [itemCount]);
 
   const allergenOptions = useMemo(() => {
     const found = new Set<string>();
@@ -254,7 +278,115 @@ export function CustomerMenuPage({ mode, slug: slugProp }: CustomerMenuPageProps
     }
   }, [menu, activeCategory]);
 
+  // Curated mixed feed for the default "All" view: top picks across every
+  // section, plus theme rows built from the restaurant's own catalog.
+  const curatedRows = useMemo(() => {
+    const quickRe = /bite|side|snack|fries|starter|appetiz|drink|beverage|dessert|sweet/i;
+    const mainRe = /main|special|signature|burger|pizza|pasta|rice|noodle|thali|curry|grill|wrap|roll|momo|sandwich/i;
+    const sections = (menu?.categories ?? []).map((category) => ({
+      category,
+      items: category.items.filter((item) => item.is_available),
+    }));
+
+    const unique = (list: MenuItem[]) => {
+      const seen = new Set<string>();
+      return list.filter((item) => {
+        if (seen.has(item.id)) return false;
+        seen.add(item.id);
+        return true;
+      });
+    };
+
+    const rows: {
+      id: string;
+      titleKey: StringKey;
+      items: MenuItem[];
+      targetCategoryId: string | null;
+    }[] = [];
+
+    // Round-robin across categories so the first row mixes the whole menu.
+    const popular: MenuItem[] = [];
+    const seenPopular = new Set<string>();
+    const longest = Math.max(0, ...sections.map((section) => section.items.length));
+    for (let index = 0; index < longest && popular.length < 8; index += 1) {
+      for (const section of sections) {
+        const item = section.items[index];
+        if (!item || seenPopular.has(item.id)) continue;
+        popular.push(item);
+        seenPopular.add(item.id);
+        if (popular.length >= 8) break;
+      }
+    }
+    if (popular.length > 0) {
+      rows.push({ id: "popular", titleKey: "popularPicks", items: popular, targetCategoryId: null });
+    }
+
+    if (deals.combos.length > 0) {
+      const comboSections = (menu?.categories ?? []).filter((category) =>
+        /combo|offer|deal/i.test(category.name),
+      );
+      rows.push({
+        id: "combos",
+        titleKey: "comboOffers",
+        items: deals.combos,
+        targetCategoryId: comboSections.length === 1 ? comboSections[0].id : null,
+      });
+    }
+
+    const quickSections = sections.filter(
+      (section) => quickRe.test(section.category.name) && section.items.length > 0,
+    );
+    const quickItems = unique(quickSections.flatMap((section) => section.items)).slice(0, 12);
+    if (quickItems.length > 0) {
+      rows.push({
+        id: "quick",
+        titleKey: "quickBites",
+        items: quickItems,
+        targetCategoryId: quickSections.length === 1 ? quickSections[0].category.id : null,
+      });
+    }
+
+    const mainSections = sections.filter(
+      (section) => mainRe.test(section.category.name) && section.items.length > 0,
+    );
+    const mainItems = unique([
+      ...mainSections.flatMap((section) => section.items),
+      ...deals.specials,
+    ]).slice(0, 12);
+    if (mainItems.length > 0) {
+      rows.push({
+        id: "mains",
+        titleKey: "mainsSpecials",
+        items: mainItems,
+        targetCategoryId:
+          mainSections.length === 1 && deals.specials.length === 0
+            ? mainSections[0].category.id
+            : null,
+      });
+    }
+
+    return rows;
+  }, [menu, deals]);
+
+  const categorySortPredicate = useMemo(() => {
+    if (categorySort === "veg") {
+      return (item: MenuItem) =>
+        (item.dietary_tags.includes("VEGAN") || item.dietary_tags.includes("VEGETARIAN")) &&
+        !item.dietary_tags.includes("NON_VEG");
+    }
+    if (categorySort === "non-veg") {
+      return (item: MenuItem) => item.dietary_tags.includes("NON_VEG");
+    }
+    if (categorySort === "spicy") {
+      return (item: MenuItem) =>
+        item.dietary_tags.includes("SPICY") ||
+        item.modifier_groups.some((group) => /spice/i.test(group.name));
+    }
+    return () => true;
+  }, [categorySort]);
+
   const resultCount = categories.reduce((sum, category) => sum + category.items.length, 0);
+  const totalMenuCount = categoryOptions.reduce((sum, category) => sum + category.count, 0);
   const filterCount = filters.length + avoidAllergens.length;
   const showDeals =
     status === "ready" &&
@@ -300,17 +432,26 @@ export function CustomerMenuPage({ mode, slug: slugProp }: CustomerMenuPageProps
 
   function selectCategory(id: string) {
     setActiveCategory(id);
+    if (id === "all") setBrowseView("curated");
+    setCategorySort("all");
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  function selectView(next: BrowseView) {
+    setActiveCategory("all");
+    setBrowseView(next);
+    setCategorySort("all");
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
   return (
-    <main className="relative min-h-dvh bg-stone-50 pb-32 dark:bg-stone-950 lg:pb-10">
+    <main className="relative min-h-dvh overflow-x-clip bg-stone-50 pb-32 dark:bg-stone-950 lg:pb-10">
       <div
         aria-hidden="true"
         className="pointer-events-none absolute inset-x-0 top-0 h-[640px] bg-gradient-to-b from-brand-50 via-stone-50/50 to-transparent dark:from-brand-900/20 dark:via-stone-950/50 dark:to-transparent"
       />
 
-      <section className="relative isolate overflow-hidden bg-brand-800 text-white">
+      <section className="relative isolate overflow-hidden bg-brand-800 text-white shadow-[0_18px_40px_-24px_rgba(28,25,23,0.7)]">
         {heroImage ? (
           <img
             src={heroImage}
@@ -333,7 +474,7 @@ export function CustomerMenuPage({ mode, slug: slugProp }: CustomerMenuPageProps
           <div className="flex items-start justify-between gap-3">
             <div className="flex min-w-0 items-start gap-2.5">
               <span
-                className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-2xl bg-brand-600 text-lg font-black text-white shadow-lg ring-2 ring-white/30 sm:h-16 sm:w-16"
+                className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-2xl bg-brand-600 text-xl font-black text-white shadow-xl ring-2 ring-white/40 sm:h-20 sm:w-20 sm:text-2xl"
                 aria-hidden="true"
               >
                 {mediaUrl(menu?.restaurant.logo_url) ? (
@@ -367,7 +508,7 @@ export function CustomerMenuPage({ mode, slug: slugProp }: CustomerMenuPageProps
                     {heading}
                   </span>
                 </div>
-                <h1 className="mt-1.5 line-clamp-2 text-xl font-bold leading-tight tracking-tight sm:text-3xl">
+                <h1 className="mt-1.5 line-clamp-2 text-2xl font-black leading-tight tracking-tight sm:text-4xl">
                   {menu?.restaurant.name ?? "TableTap"}
                 </h1>
                 {menu?.restaurant.address ? (
@@ -446,13 +587,19 @@ export function CustomerMenuPage({ mode, slug: slugProp }: CustomerMenuPageProps
             lang={lang}
             query={query}
             onQuery={setQuery}
-            categories={categoryOptions}
-            activeCategory={activeCategory}
-            onCategory={selectCategory}
             filterCount={filterCount}
             onOpenFilters={() => setFiltersOpen(true)}
             resultCount={resultCount}
             onReset={resetMenuFilters}
+          />
+          <BrowseNav
+            lang={lang}
+            view={browseView}
+            activeCategory={activeCategory}
+            categories={categoryOptions}
+            totalCount={totalMenuCount}
+            onView={selectView}
+            onCategory={selectCategory}
           />
         </div>
       </header>
@@ -466,15 +613,54 @@ export function CustomerMenuPage({ mode, slug: slugProp }: CustomerMenuPageProps
       <RetryBanner lang={lang} />
 
       <div className="relative mx-auto w-full max-w-7xl px-4 pt-4 sm:px-6 lg:px-8">
-        <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_340px] lg:items-start lg:gap-6">
-          <div className="min-w-0">
         {status === "loading" && !menu ? (
-          <div className="grid gap-2.5 sm:grid-cols-2 2xl:grid-cols-3" aria-busy="true">
+          <div
+            className="mb-5 h-44 animate-pulse rounded-3xl bg-stone-200/70 sm:h-52 lg:h-56"
+            aria-hidden="true"
+          />
+        ) : menu ? (
+          <div className="animate-slide-in mb-5">
+            <PromoCarousel
+              combos={deals.combos}
+              specials={deals.specials}
+              lang={lang}
+              onOpen={setSelected}
+            />
+          </div>
+        ) : null}
+      </div>
+
+      <div className="relative mx-auto w-full max-w-7xl px-4 sm:px-6 lg:px-8">
+        <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_380px] lg:gap-6">
+          <div className="min-w-0">
+        {status === "ready" && menu ? (
+          <CategoryExplorer
+            categories={categoryExplorer}
+            activeCategory={activeCategory}
+            totalCount={resultCount}
+            lang={lang}
+            onCategory={selectCategory}
+          />
+        ) : null}
+
+        {status === "loading" && !menu ? (
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2 2xl:grid-cols-3" aria-busy="true">
             {[0, 1, 2, 3, 4, 5].map((key) => (
               <div
                 key={key}
-                className="h-24 animate-pulse rounded-2xl bg-stone-200/70"
-              />
+                className="overflow-hidden rounded-2xl border border-stone-200/80 bg-white dark:border-stone-800 dark:bg-stone-900"
+              >
+                <div className="skeleton-shimmer h-36 w-full sm:h-40" />
+                <div className="space-y-2 p-4">
+                  <div className="skeleton-shimmer h-5 w-3/4 rounded-md" />
+                  <div className="skeleton-shimmer h-4 w-full rounded-md" />
+                  <div className="skeleton-shimmer h-4 w-2/3 rounded-md" />
+                  <div className="flex justify-between pt-2">
+                    <div className="skeleton-shimmer h-6 w-24 rounded-full" />
+                    <div className="skeleton-shimmer h-10 w-20 rounded-full" />
+                  </div>
+                </div>
+              </div>
             ))}
           </div>
         ) : null}
@@ -492,7 +678,39 @@ export function CustomerMenuPage({ mode, slug: slugProp }: CustomerMenuPageProps
           </div>
         ) : null}
 
-        {showDeals ? (
+        {showDeals && activeCategory === "all" && browseView === "curated" ? (
+          <div className="space-y-7">
+            {curatedRows.map((row) => (
+              <CuratedRow
+                key={row.id}
+                title={t(row.titleKey)}
+                items={row.items}
+                lang={lang}
+                dataSaver={dataSaver}
+                seeAllLabel={t("seeAll")}
+                onOpen={setSelected}
+                onSeeAll={() => {
+                  if (row.targetCategoryId) {
+                    selectCategory(row.targetCategoryId);
+                  } else {
+                    selectView("all");
+                  }
+                }}
+              />
+            ))}
+            <div className="pt-1 text-center">
+              <button
+                type="button"
+                onClick={() => selectView("all")}
+                className="inline-flex items-center gap-1.5 rounded-full border border-stone-200 bg-white px-5 py-2.5 text-sm font-semibold text-stone-700 shadow-sm transition hover:border-brand-200 hover:text-brand-700 dark:border-stone-700 dark:bg-stone-800 dark:text-stone-200 dark:hover:text-brand-300"
+              >
+                {t("allMenu")} →
+              </button>
+            </div>
+          </div>
+        ) : null}
+
+        {showDeals && activeCategory === "all" && browseView === "all" ? (
           <DealsStrip
             combos={deals.combos}
             specials={deals.specials}
@@ -501,13 +719,96 @@ export function CustomerMenuPage({ mode, slug: slugProp }: CustomerMenuPageProps
           />
         ) : null}
 
-        {status === "ready"
+        {status === "ready" && activeCategory !== "all"
+          ? categories.map((category) => {
+              const items = category.items.filter(categorySortPredicate);
+              const sortOptions: { id: typeof categorySort; label: string }[] = [
+                { id: "all", label: t("all") },
+                { id: "veg", label: t("veg") },
+                { id: "non-veg", label: t("nonVeg") },
+                { id: "spicy", label: t("spicy") },
+              ];
+              return (
+                <section key={category.id} className="mb-8">
+                  <div className="mb-4 flex flex-wrap items-start justify-between gap-2">
+                    <div>
+                      <h2 className="text-xl font-black tracking-tight text-stone-900 dark:text-stone-100">
+                        {lang === "ne" && category.name_ne ? category.name_ne : category.name}
+                      </h2>
+                      <p className="mt-0.5 text-xs font-medium text-stone-500 dark:text-stone-400">
+                        {items.length} {t("items")}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => selectView("curated")}
+                      className="inline-flex items-center gap-1 rounded-full border border-stone-200 bg-white px-3 py-1.5 text-sm font-semibold text-stone-700 shadow-sm transition hover:border-brand-200 hover:text-brand-700 dark:border-stone-700 dark:bg-stone-800 dark:text-stone-200 dark:hover:text-brand-300"
+                    >
+                      ← {t("backToMix")}
+                    </button>
+                  </div>
+
+                  <div
+                    role="group"
+                    aria-label={t("filters")}
+                    className="mb-4 flex gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+                  >
+                    {sortOptions.map((option) => {
+                      const selected = categorySort === option.id;
+                      return (
+                        <button
+                          key={option.id}
+                          type="button"
+                          aria-pressed={selected}
+                          onClick={() => setCategorySort(option.id)}
+                          className={`shrink-0 rounded-full px-3.5 py-1.5 text-sm font-semibold transition-all duration-200 ease-out active:scale-95 ${
+                            selected
+                              ? "bg-stone-900 text-white shadow-sm dark:bg-stone-100 dark:text-stone-900"
+                              : "bg-white text-stone-600 ring-1 ring-inset ring-stone-200 hover:bg-stone-50 dark:bg-stone-800 dark:text-stone-300 dark:ring-stone-700 dark:hover:bg-stone-700"
+                          }`}
+                        >
+                          {option.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {items.length > 0 ? (
+                    <ul className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2 2xl:grid-cols-3">
+                      {items.map((item) => (
+                        <DishCard
+                          key={item.id}
+                          item={item}
+                          lang={lang}
+                          dataSaver={dataSaver}
+                          onOpen={() => setSelected(item)}
+                        />
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="rounded-2xl border border-dashed border-stone-300 px-4 py-8 text-center text-sm text-stone-500 dark:border-stone-700 dark:text-stone-400">
+                      {t("noResults")}
+                    </p>
+                  )}
+                </section>
+              );
+            })
+          : null}
+
+        {status === "ready" &&
+        activeCategory === "all" &&
+        (browseView === "all" || !showDeals)
           ? categories.map((category) => (
-              <section key={category.id} className="mb-6">
-                <h2 className="mb-2 text-xs font-semibold uppercase tracking-wide text-stone-500">
-                  {lang === "ne" && category.name_ne ? category.name_ne : category.name}
-                </h2>
-                <ul className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2 2xl:grid-cols-3">
+              <section key={category.id} className="mb-8">
+                <div className="mb-3 flex items-center justify-between gap-2">
+                  <h2 className="text-lg font-bold tracking-tight text-stone-900 dark:text-stone-100">
+                    {lang === "ne" && category.name_ne ? category.name_ne : category.name}
+                  </h2>
+                  <span className="rounded-full bg-stone-100 px-2.5 py-0.5 text-xs font-semibold text-stone-500 dark:bg-stone-800 dark:text-stone-400">
+                    {category.items.length} {t("items")}
+                  </span>
+                </div>
+                <ul className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2 2xl:grid-cols-3">
                   {category.items.map((item) => (
                     <DishCard
                       key={item.id}
@@ -538,7 +839,7 @@ export function CustomerMenuPage({ mode, slug: slugProp }: CustomerMenuPageProps
         ) : null}
 
         {menu ? (
-          <p className="mt-8 text-center text-[11px] leading-relaxed text-stone-400">
+          <p className="mt-8 text-center text-xs leading-relaxed text-stone-400">
             {menu.restaurant.name}
             {menu.restaurant.address ? ` · ${menu.restaurant.address}` : ""} ·{" "}
             {menu.restaurant.currency} · {t("vat")}{" "}
@@ -553,18 +854,28 @@ export function CustomerMenuPage({ mode, slug: slugProp }: CustomerMenuPageProps
           </div>
 
           <aside className="hidden lg:block">
-            <div className="sticky top-24 rounded-2xl border border-stone-200 bg-white p-4 shadow-card dark:border-stone-800 dark:bg-stone-900">
-              <div className="flex items-baseline justify-between gap-2">
-                <h2 className="text-sm font-bold text-stone-900 dark:text-stone-100">
+            <div className="sticky top-24 rounded-2xl border border-stone-200 bg-white p-5 shadow-card dark:border-stone-800 dark:bg-stone-900">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="flex items-center gap-2 text-base font-bold text-stone-900 dark:text-stone-100">
+                  <span className="flex h-8 w-8 items-center justify-center rounded-full bg-brand-50 text-brand-700 dark:bg-brand-900/30 dark:text-brand-300">
+                    <svg viewBox="0 0 20 20" className="h-4 w-4" fill="none" aria-hidden="true">
+                      <path d="M3 4h2l1.5 9h8L16 7H6" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+                      <circle cx="8" cy="16" r="1" fill="currentColor" />
+                      <circle cx="14" cy="16" r="1" fill="currentColor" />
+                    </svg>
+                  </span>
                   {t("yourOrder")}
                 </h2>
-                <span className="text-[12px] font-medium text-stone-500">
+                <span
+                  key={cartBump}
+                  className="animate-cart-bump rounded-full bg-brand-50 px-2.5 py-0.5 text-sm font-semibold text-brand-700 dark:bg-brand-900/30 dark:text-brand-300"
+                >
                   {cartCount(lines)} {t("items")}
                 </span>
               </div>
 
               {lines.length === 0 ? (
-                <p className="mt-3 rounded-xl bg-stone-50 px-3 py-4 text-center text-xs text-stone-500 dark:bg-stone-800/60">
+                <p className="mt-3 rounded-xl bg-stone-50 px-3 py-5 text-center text-sm text-stone-500 dark:bg-stone-800/60">
                   {t("emptyCart")}
                 </p>
               ) : (
@@ -572,7 +883,7 @@ export function CustomerMenuPage({ mode, slug: slugProp }: CustomerMenuPageProps
                   {lines.map((line) => (
                     <li
                       key={line.key}
-                      className="flex items-start justify-between gap-2 text-xs"
+                      className="flex items-start justify-between gap-2 text-sm"
                     >
                       <span className="min-w-0">
                         <span className="font-semibold text-stone-800 dark:text-stone-200">
@@ -582,7 +893,7 @@ export function CustomerMenuPage({ mode, slug: slugProp }: CustomerMenuPageProps
                           {lang === "ne" && line.nameNe ? line.nameNe : line.name}
                         </span>
                         {line.optionLabels.length > 0 ? (
-                          <span className="block text-[11px] text-stone-400">
+                          <span className="block text-xs text-stone-400">
                             {line.optionLabels.join(", ")}
                           </span>
                         ) : null}
@@ -595,7 +906,7 @@ export function CustomerMenuPage({ mode, slug: slugProp }: CustomerMenuPageProps
                 </ul>
               )}
 
-              <div className="mt-3 flex items-center justify-between border-t border-stone-200 pt-2.5 text-sm dark:border-stone-700">
+              <div className="mt-3 flex items-center justify-between border-t border-stone-200 pt-3 text-base dark:border-stone-700">
                 <span className="text-stone-500">{t("subtotal")}</span>
                 <span className="font-bold text-stone-900 dark:text-stone-100">
                   {formatPaisa(cartTotalPaisa(lines))}
@@ -606,7 +917,7 @@ export function CustomerMenuPage({ mode, slug: slugProp }: CustomerMenuPageProps
                 type="button"
                 onClick={() => setCartOpen(true)}
                 disabled={lines.length === 0}
-                className="mt-3 w-full rounded-xl bg-brand-600 py-2.5 text-sm font-semibold text-white shadow-sm disabled:bg-stone-300"
+                className="mt-3 w-full rounded-xl bg-brand-600 py-3 text-base font-semibold text-white shadow-sm disabled:bg-stone-300"
               >
                 {t("reviewOrder")}
               </button>
@@ -614,7 +925,7 @@ export function CustomerMenuPage({ mode, slug: slugProp }: CustomerMenuPageProps
                 <button
                   type="button"
                   onClick={() => setSessionOpen(true)}
-                  className="mt-2 w-full rounded-xl border border-stone-300 py-2 text-xs font-semibold text-stone-700 dark:border-stone-600 dark:text-stone-200"
+                  className="mt-2 w-full rounded-xl border border-stone-300 py-2.5 text-sm font-semibold text-stone-700 dark:border-stone-600 dark:text-stone-200"
                 >
                   {t("viewBill")}
                 </button>
@@ -631,9 +942,9 @@ export function CustomerMenuPage({ mode, slug: slugProp }: CustomerMenuPageProps
               <button
                 type="button"
                 onClick={() => setCartOpen(true)}
-                className="flex flex-1 items-center justify-between rounded-xl bg-brand-600 px-4 py-3 text-white shadow-sm"
+                className="flex flex-1 items-center justify-between rounded-xl bg-brand-600 px-4 py-3 text-white shadow-sm transition active:scale-[0.99]"
               >
-                <span className="text-xs font-medium">
+                <span key={cartBump} className="animate-cart-bump text-xs font-medium">
                   {cartCount(lines)} {t("items")}
                 </span>
                 <span className="text-sm font-bold">{formatPaisa(cartTotalPaisa(lines))}</span>
